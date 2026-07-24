@@ -1,0 +1,79 @@
+{
+  "evidenceKind": "ローカルモック比較（実Google Sheetsの秒数保証ではない）",
+  "blankSlotReuse": {
+    "beforeFullRedraw": {
+      "medianMs": 27.55,
+      "serviceCalls": 5651,
+      "callsByType": {
+        "range": 891,
+        "read": 402,
+        "value": 38,
+        "format": 3480,
+        "merge": 780,
+        "visibility": 54,
+        "validation": 4,
+        "rangeList": 2
+      },
+      "touchedCells": 12160,
+      "maxMutationCells": 12160
+    },
+    "afterLocalizedUpdate": {
+      "medianMs": 0.697,
+      "serviceCalls": 14,
+      "callsByType": {
+        "range": 6,
+        "read": 5,
+        "value": 1,
+        "validation": 1,
+        "visibility": 1
+      },
+      "touchedCells": 1,
+      "maxMutationCells": 128
+    }
+  },
+  "twoPhysicalRowInsertion": {
+    "beforeFullRedraw": {
+      "medianMs": 44.628,
+      "serviceCalls": 5774,
+      "callsByType": {
+        "range": 916,
+        "read": 419,
+        "structure": 1,
+        "value": 40,
+        "format": 3543,
+        "merge": 794,
+        "visibility": 55,
+        "validation": 4,
+        "rangeList": 2
+      },
+      "touchedCells": 12288,
+      "maxMutationCells": 12288
+    },
+    "afterLocalizedUpdate": {
+      "medianMs": 6.138,
+      "serviceCalls": 40,
+      "callsByType": {
+        "range": 17,
+        "read": 5,
+        "structure": 1,
+        "merge": 8,
+        "copyFormat": 1,
+        "copyValidation": 1,
+        "format": 2,
+        "value": 3,
+        "validation": 1,
+        "visibility": 1
+      },
+      "touchedCells": 118,
+      "maxMutationCells": 128
+    }
+  },
+  "codePathAudit": {
+    "wholeLayoutUpdateCallsPerAdd": 0,
+    "flushCallsInPureAdd": 0,
+    "flushCallsInMenuOperation": 1,
+    "wideCellByCellFormattingLoop": false,
+    "blankReuseMaximumUpdate": "既存2物理行のアンカー値・必要な入力規則・表示状態のみ",
+    "insertionMaximumUpdate": "新規2物理行×対象セクション幅（Bodyは59列）"
+  }
+}

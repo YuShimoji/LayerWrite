@@ -1,0 +1,28 @@
+{
+  "evidenceKind": "ローカル診断用（実Google Sheetsの証跡ではない）",
+  "section": "F｜個別対応（通常は非表示）",
+  "physicalAnchors": {
+    "operation": "A157",
+    "finalName": "K157",
+    "characterOrNote": "AI157",
+    "enabled": "BC157"
+  },
+  "values": {
+    "operation": "直接追加",
+    "finalName": "ADVBonus_Ai_OnlyOne.png",
+    "characterCode": "Ai",
+    "enabled": "✓"
+  },
+  "compatibility": {
+    "exclusionRows": "replacement列は従来どおり備考",
+    "directRows": "replacement列を対象キャラクターコードとして使用",
+    "legacyHeaderAccepted": "備考（命名には不使用）",
+    "candidateHeader": "対象キャラクター（直接追加）／備考",
+    "existingRowsRewritten": false
+  },
+  "operationValidation": [
+    "除外",
+    "直接追加"
+  ],
+  "normallyHidden": true
+}

@@ -1,0 +1,27 @@
+{
+  "gasSyntax": "OK",
+  "exactInitialNames": "17/17",
+  "bodyCount": 5,
+  "headCount": 12,
+  "totalCount": 17,
+  "smileTokenCount": 0,
+  "smile2Count": 6,
+  "headDurabilityViolations": 0,
+  "bodyDamageWetViolations": 0,
+  "blinkMapping": [
+    "目明き0 -> 1 -> 開き",
+    "目明き1 -> 2 -> 半目",
+    "目明き2 -> 3 -> 閉じ"
+  ],
+  "dynamicRows": {
+    "count17": 101,
+    "count16": 96,
+    "restored17": 101
+  },
+  "formulaReferences": "OK",
+  "settingsPreservedOnListRegeneration": true,
+  "frozenColumns": 0,
+  "hiddenExceptionRows": "153-180",
+  "forbiddenLabelsDisplayed": [],
+  "sourceSpreadsheetModified": false
+}

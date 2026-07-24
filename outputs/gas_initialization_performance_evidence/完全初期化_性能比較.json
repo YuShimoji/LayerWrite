@@ -1,0 +1,66 @@
+{
+  "evidenceKind": "ローカルモック比較（実Google Sheetsの秒数保証ではない）",
+  "comparedOperation": "完全初期化そのもの",
+  "legacyDoubleFullDraw": {
+    "medianMs": 78.671,
+    "serviceCalls": 9916,
+    "callsByType": {
+      "sheetCopy": 1,
+      "visibility": 111,
+      "range": 1355,
+      "merge": 1153,
+      "validation": 9,
+      "clearSheet": 1,
+      "structure": 1,
+      "columnWidth": 2,
+      "rowHeight": 2,
+      "setBackground": 762,
+      "formatOther": 4921,
+      "value": 408,
+      "setBorder": 760,
+      "read": 426,
+      "rangeList": 4
+    },
+    "touchedCells": 14208,
+    "maxMutationCells": 14208,
+    "callPath": [
+      "initializeSettingsCompletely_",
+      "createSettingsBackup_",
+      "preparePreviewSheet_",
+      "buildSettingsPreview_",
+      "updateSettingsLayout_（buildSettingsPreview_内部）"
+    ]
+  },
+  "dataOnlyReset": {
+    "medianMs": 28.28,
+    "serviceCalls": 841,
+    "callsByType": {
+      "sheetCopy": 1,
+      "visibility": 1,
+      "range": 710,
+      "read": 42,
+      "rangeList": 42,
+      "value": 40,
+      "validation": 5
+    },
+    "touchedCells": 581,
+    "maxMutationCells": 454,
+    "callPath": [
+      "initializeSettingsCompletely_（互換委譲）",
+      "resetSettingsDataToInitial_",
+      "createSettingsBackup_",
+      "validateSettingsSchemaForDataReset_",
+      "resetSettingsLogicalData_"
+    ]
+  },
+  "prohibitedOperationsInDataReset": {
+    "setBackground": 0,
+    "mergeOrBreakApart": 0,
+    "setBorder": 0,
+    "otherFormatting": 0,
+    "setColumnWidths": 0,
+    "setRowHeights": 0,
+    "structuralRowsOrColumns": 0,
+    "fullSheetClear": 0
+  }
+}

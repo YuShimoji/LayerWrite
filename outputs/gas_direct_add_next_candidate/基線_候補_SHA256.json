@@ -1,0 +1,22 @@
+{
+  "baselineGas": {
+    "path": "C:\\Users\\PLANNER007\\Downloads\\character_asset_sheet_preview.gs",
+    "sha256AtWorkStart": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+    "sha256AtVerification": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+    "unchanged": true
+  },
+  "baselineHarness": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\.tmp\\gas_unification\\test_and_render.cjs",
+    "sha256AtWorkStart": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+    "sha256AtVerification": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+    "unchanged": true
+  },
+  "candidateGas": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\outputs\\gas_direct_add_next_candidate\\character_asset_sheet_direct_add_candidate.gs",
+    "sha256": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF"
+  },
+  "candidateHarness": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\outputs\\gas_direct_add_next_candidate\\test_and_render_direct_add_candidate.cjs",
+    "sha256": "6885443A6201D96069EDF0EEDDA8C6283AEEB5267CFE54C0DA5718417C7E0378"
+  }
+}

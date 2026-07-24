@@ -1,0 +1,19 @@
+{
+  "recognizedSchema": {
+    "updateSettingsLayoutCalls": 1,
+    "buildSettingsPreviewCalls": 0,
+    "settingsHiddenDuringDraw": true,
+    "fullDrawPasses": 1
+  },
+  "unrecognizedSchema": {
+    "updateSettingsLayoutCalls": 0,
+    "buildSettingsPreviewCalls": 1,
+    "settingsHiddenDuringDraw": true,
+    "fullDrawPasses": 1,
+    "temporarySheetRemovedAfterSuccess": true
+  },
+  "failureRecovery": {
+    "settingsHiddenBeforeFailure": true,
+    "backupVisibleAndActiveAfterFailure": true
+  }
+}

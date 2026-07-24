@@ -1,0 +1,313 @@
+{
+  "gasSyntax": "OK (vm.Script)",
+  "officialSheetNames": {
+    "settings": "設定",
+    "characterExample": "素材リスト_Ai"
+  },
+  "migration": {
+    "settingsRenamedWithoutRebuild": true,
+    "settingsContentPreserved": true,
+    "legacyCharacterSheetReused": true,
+    "duplicateLegacyCharacterArchivedAs": "退避_素材リスト_Ai_案_2",
+    "namesBefore": [
+      "制作進行",
+      "旧_素材リスト",
+      "素材リスト_Ai_案",
+      "素材リスト_案",
+      "設定_案"
+    ],
+    "namesAfter": [
+      "制作進行",
+      "旧_素材リスト",
+      "旧_素材リスト_2",
+      "素材リスト_Ai",
+      "設定"
+    ]
+  },
+  "exactAiNames": "23/23",
+  "counts": {
+    "Ai": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    }
+  },
+  "expressionCounts": {
+    "Default": 6,
+    "Smile2": 6,
+    "Sad": 6
+  },
+  "sadExactNames": "6/6",
+  "wrongTokens": {
+    "Smile": 0,
+    "Underwear": 0
+  },
+  "officialUnderWearCount": 5,
+  "headDurabilityViolations": 0,
+  "bodyDamageWetViolations": 0,
+  "characterSeparation": {
+    "Ai": 23,
+    "RenaTemporary": 1,
+    "crossContamination": 0
+  },
+  "menu": {
+    "regular": [
+      "キャラクター別一覧を再生成",
+      "キャラクター定義を複製",
+      "簡易診断",
+      "設定レイアウトを更新"
+    ],
+    "recoverySubmenu": [
+      "設定を完全初期化"
+    ],
+    "ambiguousRebuildItemRemoved": true
+  },
+  "settingsCharacterFilter": {
+    "controlRows": "5-6",
+    "choices": [
+      "Ai",
+      "Rena",
+      "Narumi",
+      "すべて"
+    ],
+    "AiVisibleDefinitions": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "RenaVisibleDefinitions": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "NarumiVisibleDefinitions": {
+      "body": 0,
+      "head": 0,
+      "expressions": 0
+    },
+    "allShowsEveryLogicalRow": true,
+    "charactersAndBlinksAlwaysVisible": true,
+    "definitionsAndEnabledStatesPreservedAcrossSwitches": true,
+    "exactOutputCodeMatching": true
+  },
+  "hiddenRowsProcessing": {
+    "selectedCharacter": "Rena",
+    "generated": {
+      "Ai": 23,
+      "Rena": 23
+    },
+    "diagnosticsInspectedCharacters": 2,
+    "duplicateCopyDetectedInHiddenRows": true
+  },
+  "characterColumnValidation": {
+    "sections": [
+      "Body",
+      "Head",
+      "表情"
+    ],
+    "choices": [
+      "Ai",
+      "Rena",
+      "Narumi"
+    ],
+    "allowInvalid": false,
+    "dynamicRowsCovered": true,
+    "outputCodeChangeRefreshesChoices": true,
+    "removedSelectionFallsBackToAll": true
+  },
+  "characterDefinitionCopy": {
+    "source": "Ai",
+    "target": "Rena",
+    "copied": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "emptyRowsExcluded": true,
+    "enabledStatesPreserved": true,
+    "sourceDefinitionsPreserved": true,
+    "formattingPreserved": true,
+    "dataValidationPreserved": true,
+    "formulasPreserved": true,
+    "automaticListRegeneration": false,
+    "insertedPhysicalRows": 32,
+    "legacyGlobalExpressionsAssignedToAi": "3/3"
+  },
+  "dynamicSettingsSections": {
+    "bodyLogicalRows": 24,
+    "headLogicalRows": 20,
+    "expressionLogicalRows": 24,
+    "blinkLogicalRows": 3,
+    "boundariesDetectedBySectionTitles": true,
+    "blinkDefinitionsPreserved": true
+  },
+  "zeroDefinitionCharacters": {
+    "Rena": {
+      "officialSheetCreated": true,
+      "counts": {
+        "body": 0,
+        "head": 0,
+        "total": 0
+      },
+      "guidanceDisplayedOnce": true,
+      "diagnosticDetected": true
+    },
+    "Narumi": {
+      "officialSheetCreated": true,
+      "disabledSheetHiddenNotDeleted": true
+    }
+  },
+  "manualRenaEdit": {
+    "outfitCode": "RENA_TEST_COSTUME",
+    "outfitAffectedFiles": 1,
+    "expressionCode": "RenaDefaultTest",
+    "expressionAffectedFiles": 6,
+    "generatedCounts": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    },
+    "AiNamesStillExact": "23/23",
+    "crossContamination": 0
+  },
+  "copySafetyStops": {
+    "duplicateTarget": true,
+    "sameSourceAndTarget": true,
+    "unknownCharacter": true,
+    "blankInput": true,
+    "writeFailureValuesAndInsertedRowsRolledBack": true
+  },
+  "dynamicCounts": {
+    "normal": 23,
+    "bodyDefinitionDisabled": 22,
+    "restored": 23
+  },
+  "compactOnly": {
+    "storedDetailSetting": {
+      "dataRows": 23,
+      "physicalRows": 39,
+      "columns": 8,
+      "mergedAssetRows": 0
+    },
+    "storedCompactSetting": {
+      "dataRows": 23,
+      "physicalRows": 39,
+      "columns": 8,
+      "mergedAssetRows": 0
+    },
+    "rowsPerAsset": 1,
+    "legacyDetailMergesRemoved": true,
+    "editTargetRowsReused": "5-6",
+    "newSettingsModeUiCreated": false,
+    "detailModeCodeRemoved": true
+  },
+  "settingsDataAndFormattingPreserved": true,
+  "formulaReferences": "OK ('設定'参照)",
+  "diagnostics": {
+    "normal": "問題なし",
+    "duplicateDetected": 1,
+    "blankDetected": 1,
+    "invalidFilenameDetected": true,
+    "invalidSheetNameDetected": true,
+    "readOnly": true,
+    "zeroDefinitionCharacterDetected": true,
+    "clonedCharactersNormalAfterManualEdit": true,
+    "characterMixingDetectedCount": 0,
+    "bodyZeroDetected": true,
+    "headZeroDetected": true,
+    "mixedSettingsDetected": 1,
+    "invalidEditTargetDetected": true,
+    "unregisteredCharacterColumnDetected": true,
+    "hiddenRowsIncluded": true
+  },
+  "layoutUpdate": {
+    "inputValuesAndFormulasPreserved": true,
+    "definitionCountsPreserved": true,
+    "AiAndRenaListsUntouched": true,
+    "unrelatedSheetUntouched": true,
+    "formattingNormalized": true,
+    "validationsNormalized": true,
+    "selectedCharacterPreserved": "Rena"
+  },
+  "completeInitialization": {
+    "exactConfirmationRequired": "初期化",
+    "cancellationAndWrongTextChangeCount": 0,
+    "backupFailurePreventsInitialization": true,
+    "backupName": "退避_設定_20260717_123456_2",
+    "backupNameCollisionNumbered": true,
+    "backupHidden": true,
+    "backupContentFormulaFormatValidationAndDimensionsPreserved": true,
+    "settingsResetToInitialAi23": true,
+    "characterListsAutomaticallyRegenerated": false,
+    "unrelatedSheetUntouched": true,
+    "partialFailureLeavesBackup": true
+  },
+  "legacyCommonList": {
+    "renamedAfterSuccess": "旧_素材リスト",
+    "collisionRenamedAs": "旧_素材リスト_2",
+    "unchangedOnGenerationFailure": true
+  },
+  "settingsConflictSafeStop": true,
+  "disabledOfficialCharacterSheetHiddenAndReused": true,
+  "unrelatedSheetPreserved": true,
+  "frozenColumns": 0,
+  "hiddenExceptionRows": "153-180",
+  "forbiddenLabelsDisplayed": [],
+  "userVisiblePrototypeTerms": 0,
+  "sourceSpreadsheetModified": false,
+  "evidenceKind": "ローカル診断用（実Google Sheetsの証跡ではない）",
+  "sourceHygiene": {
+    "gas": {
+      "conflictMarkers": 0,
+      "trailingWhitespaceLines": 0,
+      "finalNewline": true
+    },
+    "harness": {
+      "conflictMarkers": 0,
+      "trailingWhitespaceLines": 0,
+      "finalNewline": true
+    }
+  },
+  "regressionChecklist": {
+    "01_旧コンパクト保存値から23行": true,
+    "02_旧詳細保存値から23行": true,
+    "03_詳細由来のデータ結合0": true,
+    "04_1素材1行": true,
+    "05_物理39行": true,
+    "06_Aiファイル名23件完全一致": true,
+    "07_Body5_Head18_合計23": true,
+    "08_Default_Smile2_Sad各6": true,
+    "09_UnderWear5件_Underwear0件": true,
+    "10_設定データ書式使用状態を保持": true,
+    "11_正式名移行を維持": true,
+    "12_簡易診断は問題なしかつread_only": true,
+    "13_無関係シートを保持": true,
+    "14_GAS構文検査合格": true,
+    "15_Rena使用中0件シート生成": true,
+    "16_AiからRenaへBody12_Head10_表情3を複製": true,
+    "17_複製だけでは一覧を更新しない": true,
+    "18_動的行追加後もB_C_D_E境界を認識": true,
+    "19_Rena衣装コード変更はRenaだけへ反映": true,
+    "20_Rena表情コード変更はRenaだけへ反映": true,
+    "21_Ai23件に回帰なし": true,
+    "22_キャラクター間混入0件": true,
+    "23_重複_同一_未登録_空欄を安全停止": true,
+    "24_Narumi0件シートの非表示再利用": true,
+    "25_Body0_Head0_設定混入を診断": true,
+    "26_保存失敗時に複製値と追加行を巻き戻す": true,
+    "27_動的行追加後の数式参照を再計算": true,
+    "28_旧共通表情をAi固有として23件維持": true,
+    "29_Ai_Rena_Narumi_すべての表示切替": true,
+    "30_切替前後で値_数式_入力規則_使用状態を保持": true,
+    "31_Rena表示中もAi23_Rena23を生成": true,
+    "32_非表示定義を診断_重複検査": true,
+    "33_動的行を含むキャラクター列プルダウン": true,
+    "34_Aコード変更で候補更新_無効選択はすべて": true,
+    "35_レイアウト更新でA_F値と一覧を保持": true,
+    "36_誤確認文字列は変更0": true,
+    "37_退避失敗時は初期化0": true,
+    "38_退避成功後だけ設定を初期化": true,
+    "39_退避名衝突を連番化して非表示": true,
+    "40_初期化途中失敗で退避を保持": true
+  }
+}

@@ -1,0 +1,3748 @@
+/**
+ * キャラクター素材管理シート：次候補 GAS
+ * （任意ファイル名直接追加・実Google Sheets未確認）
+ *
+ * 目的:
+ * - 単一の「設定」からキャラクター別素材リストを生成する
+ * - 狭い列幅・行高を基準にしたマス目型レイアウトを確認する
+ * - Body / Head の命名結果を、書き出し担当者が迷わない一覧として表示する
+ *
+ * 使い方:
+ * 1. 対象の Google Sheets で「拡張機能 > Apps Script」を開く
+ * 2. このファイルの内容を貼り付けて保存する
+ * 3. シートを再読み込みし、空の台帳では「素材管理 > 初期セットアップ」を実行する
+ * 4. 初回のみ Sheets へのアクセスを許可する
+ *
+ * 注意:
+ * - 実API互換版・初期セットアップ版の受入完了までは実行用正本へ統合しない。
+ * - この版は命名一覧用。画像取得・リネーム・画像検査・外部アプリ操作は行わない。
+ * - 通常の再生成では「設定」を変更せず、対象キャラクターの一覧だけを再構築する。
+ * - データ初期化とレイアウト修復は「管理・復旧」に隔離し、退避成功後だけ実行する。
+ * - 正式化対象の旧シートとキャラクター別一覧以外の既存シートには触れない。
+ */
+
+const ASSET_PREVIEW = Object.freeze({
+  SETTINGS_SHEET: '設定',
+  CHARACTER_LIST_PREFIX: '素材リスト_',
+
+  // 正式運用への移行互換性にだけ使用する旧名。
+  LEGACY_SETTINGS_SHEET: '設定_案',
+  LEGACY_COMMON_LIST_SHEET: '素材リスト_案',
+  LEGACY_CHARACTER_LIST_PREFIX: '素材リスト_',
+  LEGACY_CHARACTER_LIST_SUFFIX: '_案',
+  ARCHIVED_COMMON_LIST_BASE: '旧_素材リスト',
+  DUPLICATE_SHEET_PREFIX: '退避_',
+
+  // 既存シートのマス目に合わせる場合、まずこの2値だけを変更する。
+  GRID_WIDTH_PX: 20,
+  GRID_HEIGHT_PX: 20,
+
+  LIST_TOTAL_COLUMNS: 8,
+  LIST_FIRST_ASSET_ROW: 11,
+  LIST_HEADER_END_ROW: 10,
+
+  SETTINGS_ROWS: 190,
+  SETTINGS_COLUMNS: 64,
+  EXPRESSION_SLOTS: 24,
+  BLINK_SLOTS: 3,
+  EXCEPTION_SLOTS: 12,
+
+  COLORS: Object.freeze({
+    canvas: '#F7F8FA',
+    grid: '#D9DEE7',
+    ink: '#1F2937',
+    muted: '#667085',
+    title: '#172033',
+    titleInk: '#FFFFFF',
+    header: '#344054',
+    headerInk: '#FFFFFF',
+    body: '#EAF2FF',
+    bodyStrong: '#CFE0FF',
+    head: '#F3ECFF',
+    headStrong: '#E3D5FF',
+    input: '#FFF4CC',
+    readOnly: '#EEF1F5',
+    success: '#DDF5E7',
+    warning: '#FFF0C2',
+    missing: '#FDE2E2',
+    accent: '#4F6BED',
+  }),
+});
+
+// 「設定」の各入力欄は狭い基礎グリッド上の結合セルであるため、
+// 読み取り時は各論理セルの左上座標を使う。
+const SETTINGS_LAYOUT_ = Object.freeze({
+  // 旧表示モード欄だった5～6行目を編集対象の切替欄として再利用する。
+  editTarget: Object.freeze({
+    row: 5,
+    rowSpan: 2,
+    label: '編集対象キャラクター',
+    labelColumn: 1,
+    labelSpan: 12,
+    inputColumn: 13,
+    inputSpan: 12,
+    allValue: 'すべて',
+  }),
+  characters: Object.freeze({
+    title: 'A｜キャラクター',
+    dataStartRow: 11,
+    rowStep: 2,
+    rowCount: 3,
+    columns: Object.freeze({ referenceName: 1, outputCode: 13, enabled: 25 }),
+  }),
+  body: Object.freeze({
+    title: 'B｜Body定義',
+    dataStartRow: 23,
+    rowStep: 2,
+    rowCount: 14,
+    columns: Object.freeze({
+      displayName: 1,
+      character: 16,
+      code: 24,
+      durability: 38,
+      underwear: 44,
+      wet: 50,
+      enabled: 55,
+    }),
+  }),
+  head: Object.freeze({
+    title: 'C｜Head定義',
+    dataStartRow: 57,
+    rowStep: 2,
+    rowCount: 14,
+    columns: Object.freeze({
+      displayName: 1,
+      character: 19,
+      code: 27,
+      wet: 45,
+      enabled: 51,
+    }),
+  }),
+  expressions: Object.freeze({
+    title: 'D｜表情',
+    dataStartRow: 91,
+    rowStep: 2,
+    rowCount: ASSET_PREVIEW.EXPRESSION_SLOTS,
+    columns: Object.freeze({
+      referenceName: 1,
+      outputCode: 17,
+      enabled: 33,
+      character: 39,
+    }),
+  }),
+  blinks: Object.freeze({
+    title: 'E｜目パチ対応',
+    dataStartRow: 145,
+    rowStep: 2,
+    rowCount: ASSET_PREVIEW.BLINK_SLOTS,
+    columns: Object.freeze({ referenceName: 1, outputNumber: 17, appearance: 27, enabled: 39 }),
+  }),
+  exceptions: Object.freeze({
+    title: 'F｜個別対応（通常は非表示）',
+    legacyTitles: Object.freeze(['F｜例外（将来用・初期状態では非表示）']),
+    sectionStartRow: 153,
+    dataStartRow: 157,
+    rowStep: 2,
+    rowCount: ASSET_PREVIEW.EXCEPTION_SLOTS,
+    columns: Object.freeze({ operation: 1, target: 11, replacement: 35, enabled: 55 }),
+  }),
+});
+
+const SETTINGS_SECTION_COLUMNS_ = Object.freeze({
+  characters: Object.freeze([
+    { key: 'referenceName', label: '参照名', span: 12 },
+    { key: 'outputCode', label: '出力コード', span: 12 },
+    { key: 'enabled', label: '使用', span: 6 },
+  ]),
+  body: Object.freeze([
+    { key: 'displayName', label: '表示名または参照名', span: 15 },
+    { key: 'character', label: 'キャラクター', span: 8 },
+    { key: 'code', label: '衣装コード', span: 14 },
+    { key: 'durability', label: '耐久', span: 6 },
+    { key: 'underwear', label: '下着', span: 6 },
+    { key: 'wet', label: 'Wet', span: 5 },
+    { key: 'enabled', label: '使用', span: 5 },
+  ]),
+  head: Object.freeze([
+    { key: 'displayName', label: '表示名または参照名', span: 18 },
+    { key: 'character', label: 'キャラクター', span: 8 },
+    { key: 'code', label: 'Headセットコード', span: 18 },
+    { key: 'wet', label: 'Wet', span: 6 },
+    { key: 'enabled', label: '使用', span: 6 },
+  ]),
+  expressions: Object.freeze([
+    { key: 'referenceName', label: '参照名', span: 16 },
+    { key: 'outputCode', label: '出力コード', span: 16 },
+    { key: 'enabled', label: '使用', span: 6 },
+    { key: 'character', label: 'キャラクター', span: 12 },
+  ]),
+  blinks: Object.freeze([
+    { key: 'referenceName', label: '参照名', span: 16 },
+    { key: 'outputNumber', label: '出力番号', span: 10 },
+    { key: 'appearance', label: '見た目', span: 12 },
+    { key: 'enabled', label: '使用', span: 6 },
+  ]),
+  exceptions: Object.freeze([
+    { key: 'operation', label: '処理', span: 10 },
+    { key: 'target', label: '対象ファイル名（完全一致）', span: 24 },
+    {
+      key: 'replacement',
+      label: '対象キャラクター（直接追加）／備考',
+      legacyLabels: Object.freeze(['備考（命名には不使用）']),
+      span: 20,
+    },
+    { key: 'enabled', label: '使用', span: 6 },
+  ]),
+});
+
+const LIST_COLUMNS_ = Object.freeze([
+  { key: 'type', label: '種別', span: 4, align: 'center' },
+  { key: 'assetSet', label: '衣装・Headセット', span: 9, align: 'left' },
+  { key: 'durability', label: '耐久', span: 4, align: 'center' },
+  { key: 'expression', label: '表情', span: 6, align: 'center' },
+  { key: 'blink', label: 'メパチ', span: 4, align: 'center' },
+  { key: 'underwear', label: '下着', span: 5, align: 'center' },
+  { key: 'wet', label: '濡れ', span: 4, align: 'center' },
+  { key: 'finalName', label: '最終ファイル名｜コピーして使用', span: 14, align: 'left' },
+]);
+
+function onOpen() {
+  const ui = SpreadsheetApp.getUi();
+  const addDefinitionMenu = ui
+    .createMenu('定義行を追加')
+    .addItem('Body定義を1件追加', 'addBodyDefinitionRow')
+    .addItem('Head定義を1件追加', 'addHeadDefinitionRow')
+    .addItem('表情定義を1件追加', 'addExpressionDefinitionRow')
+    .addItem('目パチ定義を1件追加', 'addBlinkDefinitionRow')
+    .addItem('キャラクターを1件追加', 'addCharacterDefinitionRow');
+  const individualMenu = ui
+    .createMenu('個別対応')
+    .addItem('任意ファイル名を1件追加', 'addDirectFileName')
+    .addItem('ファイル名を除外', 'addExactFileExclusion')
+    .addItem('設定を表示／非表示', 'toggleIndividualSettings');
+  const recoveryMenu = ui
+    .createMenu('管理・復旧')
+    .addItem('設定データを初期状態へ戻す', 'resetSettingsDataToInitial')
+    .addItem('設定レイアウトを修復', 'repairSettingsLayout');
+  ui
+    .createMenu('素材管理')
+    .addItem('初期セットアップ', 'initialSetup')
+    .addSeparator()
+    .addItem('キャラクター別一覧を再生成', 'generateCharacterAssetLists')
+    .addSubMenu(addDefinitionMenu)
+    .addItem('キャラクター定義を複製', 'copyCharacterDefinitions')
+    .addSubMenu(individualMenu)
+    .addItem('簡易診断', 'showNamingDiagnostics')
+    .addSeparator()
+    .addSubMenu(recoveryMenu)
+    .addToUi();
+}
+
+function initialSetup() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const result = initialSetup_(spreadsheet);
+    if (!result.created) {
+      ui.alert(
+        '初期セットアップを停止しました。',
+        result.message,
+        ui.ButtonSet.OK,
+      );
+      return;
+    }
+    SpreadsheetApp.flush();
+    ui.alert(
+      '初期セットアップが完了しました。',
+      `設定と素材リスト_Aiを作成しました。\n`
+        + `Ai Body ${result.bodyCount}件 / Head ${result.headCount}件 / 合計${result.totalCount}件\n`
+        + '編集対象はAiです。設定を変更した後は「キャラクター別一覧を再生成」を実行してください。',
+      ui.ButtonSet.OK,
+    );
+  } catch (error) {
+    ui.alert(
+      '初期セットアップに失敗しました。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function initialSetup_(spreadsheet) {
+  const formalSettings = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const legacySettings = spreadsheet.getSheetByName(ASSET_PREVIEW.LEGACY_SETTINGS_SHEET);
+  if (formalSettings || legacySettings) {
+    const existingNames = [
+      formalSettings ? ASSET_PREVIEW.SETTINGS_SHEET : '',
+      legacySettings ? ASSET_PREVIEW.LEGACY_SETTINGS_SHEET : '',
+    ].filter(Boolean).join('、');
+    let guidance;
+    if (formalSettings && legacySettings) {
+      guidance = '両方が存在するため、どちらを正本とするか確認して片方を手動で退避してください。';
+    } else if (legacySettings) {
+      guidance = '先に「キャラクター別一覧を再生成」で正式名へ移行し、その後「管理・復旧」のデータ初期化またはレイアウト修復を使用してください。';
+    } else {
+      guidance = 'データを戻す場合は「管理・復旧 → 設定データを初期状態へ戻す」、構造を直す場合は「設定レイアウトを修復」を使用してください。';
+    }
+    return {
+      created: false,
+      reason: 'settings-exists',
+      message: `既存の設定シート（${existingNames}）を検出したため、何も変更していません。`
+        + guidance,
+    };
+  }
+
+  const initialCharacterCode = initialSettingsEditTarget_(initialDefinitionModel_());
+  const initialListName = buildCharacterSheetName_(initialCharacterCode);
+  if (spreadsheet.getSheetByName(initialListName)) {
+    return {
+      created: false,
+      reason: 'target-list-exists',
+      message: `既存の「${initialListName}」を保護するため、何も変更していません。`
+        + '内容を確認して手動で退避してから再実行してください。',
+    };
+  }
+
+  const existingSheets = spreadsheet.getSheets();
+  const existingSheetSet = new Set(existingSheets);
+  let temporarySheet = null;
+  let displaySheet = existingSheets.find((sheet) => (
+    !sheet.isSheetHidden || !sheet.isSheetHidden()
+  ));
+  if (!displaySheet) {
+    temporarySheet = spreadsheet.insertSheet(
+      nextAvailableSheetName_(spreadsheet, '一時_初期セットアップ'),
+    );
+    displaySheet = temporarySheet;
+  }
+
+  let settingsSheet = null;
+  try {
+    settingsSheet = spreadsheet.insertSheet(ASSET_PREVIEW.SETTINGS_SHEET);
+    spreadsheet.setActiveSheet(displaySheet);
+    settingsSheet.hideSheet();
+
+    settingsSheet = preparePreviewSheet_(
+      spreadsheet,
+      ASSET_PREVIEW.SETTINGS_SHEET,
+      ASSET_PREVIEW.SETTINGS_ROWS,
+      ASSET_PREVIEW.SETTINGS_COLUMNS,
+    );
+    buildSettingsPreview_(settingsSheet);
+
+    const model = readDefinitionModelFromSettings_(settingsSheet);
+    const diagnostics = runNamingDiagnostics_(
+      model,
+      { selectedCharacterCode: initialCharacterCode },
+    );
+    if (!diagnostics.ok) {
+      throw new Error(
+        `正式な初期設定の内部診断に失敗しました。\n${formatNamingDiagnostics_(diagnostics)}`,
+      );
+    }
+    if (
+      diagnostics.bodyCount !== 5
+      || diagnostics.headCount !== 18
+      || diagnostics.totalCount !== 23
+    ) {
+      throw new Error(
+        `正式な初期件数と一致しません。Body ${diagnostics.bodyCount}件 / `
+          + `Head ${diagnostics.headCount}件 / 合計${diagnostics.totalCount}件`,
+      );
+    }
+
+    const generation = generateCharacterAssetLists_(
+      spreadsheet,
+      settingsSheet,
+      {
+        settingsPrepared: true,
+        preserveExistingSheets: true,
+      },
+    );
+    if (
+      generation.bodyCount !== diagnostics.bodyCount
+      || generation.headCount !== diagnostics.headCount
+      || generation.assets.length !== diagnostics.totalCount
+      || generation.sheets.length !== 1
+      || generation.sheets[0].getName() !== initialListName
+    ) {
+      throw new Error('内部診断と素材リスト生成結果が一致しません。');
+    }
+
+    settingsSheet.showSheet();
+    spreadsheet.setActiveSheet(generation.sheets[0]);
+    if (temporarySheet) spreadsheet.deleteSheet(temporarySheet);
+    return {
+      created: true,
+      reason: '',
+      settingsSheet,
+      listSheet: generation.sheets[0],
+      diagnostics,
+      bodyCount: generation.bodyCount,
+      headCount: generation.headCount,
+      totalCount: generation.assets.length,
+      fullDrawPasses: 1,
+      settingsHiddenDuringBuild: true,
+    };
+  } catch (error) {
+    try {
+      spreadsheet.setActiveSheet(displaySheet);
+    } catch (ignored) {
+      // 新規作成物の隔離を優先する。
+    }
+    spreadsheet.getSheets()
+      .filter((sheet) => !existingSheetSet.has(sheet) && sheet !== temporarySheet)
+      .forEach((sheet) => {
+        try {
+          sheet.setName(nextAvailableSheetName_(
+            spreadsheet,
+            `失敗_初期セットアップ_${sheet.getName()}`,
+          ));
+          sheet.hideSheet();
+        } catch (ignored) {
+          // 少なくとも実行前から存在したシートには触れない。
+        }
+      });
+    throw new Error(
+      `実行前から存在したシートは変更していません。`
+        + `初期セットアップ中の新規作成物は失敗名で隔離しました。`
+        + `${String(error && error.message ? error.message : error)}`,
+    );
+  }
+}
+
+function addBodyDefinitionRow() {
+  addSettingsDefinitionRowFromMenu_('body');
+}
+
+function addHeadDefinitionRow() {
+  addSettingsDefinitionRowFromMenu_('head');
+}
+
+function addExpressionDefinitionRow() {
+  addSettingsDefinitionRowFromMenu_('expressions');
+}
+
+function addBlinkDefinitionRow() {
+  addSettingsDefinitionRowFromMenu_('blinks');
+}
+
+function addCharacterDefinitionRow() {
+  addSettingsDefinitionRowFromMenu_('characters');
+}
+
+function addSettingsDefinitionRowFromMenu_(sectionKey) {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がないため定義行を追加できません。');
+    return;
+  }
+
+  try {
+    const result = addSettingsDefinitionRow_(settingsSheet, sectionKey);
+    SpreadsheetApp.flush();
+    try {
+      settingsSheet.activate();
+      settingsSheet.getRange(result.row, 1).activate();
+    } catch (ignored) {
+      // セル移動に失敗しても、定義行の追加結果は維持する。
+    }
+    spreadsheet.toast(
+      `${result.label}を追加しました${result.characterCode ? `（${result.characterCode}）` : ''}。黄色セルへ入力してください。`,
+      '定義行を追加',
+      4,
+    );
+  } catch (error) {
+    if (error && error.code === 'EDIT_TARGET_REQUIRED') {
+      showEditTargetRequiredWarning_(
+        spreadsheet,
+        settingsSheet,
+        ui,
+        String(error.message || error),
+      );
+      return;
+    }
+    ui.alert(
+      '定義行を追加できませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function addExactFileExclusion() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がないため個別除外を追加できません。');
+    return;
+  }
+
+  const prompt = ui.prompt(
+    'ファイル名を個別除外',
+    '素材リストから除外する最終ファイル名を、拡張子を含めて完全一致で入力してください。\n例：ADVHead_Ai_SCHOOLUNIFORM_Sad_3_Wet.png',
+    ui.ButtonSet.OK_CANCEL,
+  );
+  if (prompt.getSelectedButton() !== ui.Button.OK) return;
+
+  try {
+    const result = addExactFileExclusion_(settingsSheet, prompt.getResponseText());
+    showIndividualSettings_(settingsSheet, true);
+    SpreadsheetApp.flush();
+    try {
+      settingsSheet.activate();
+      settingsSheet.getRange(result.row, 1).activate();
+    } catch (ignored) {
+      // セル移動に失敗しても、除外設定の追加結果は維持する。
+    }
+    spreadsheet.toast(
+      `「${result.target}」を除外対象へ追加しました。一覧の再生成後に反映されます。`,
+      '個別対応',
+      5,
+    );
+  } catch (error) {
+    ui.alert(
+      '個別除外を追加できませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function addDirectFileName() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がないため任意ファイル名を追加できません。');
+    return;
+  }
+
+  let selected;
+  try {
+    selected = requireSelectedRegisteredCharacter_(settingsSheet);
+  } catch (error) {
+    if (error && error.code === 'EDIT_TARGET_REQUIRED') {
+      showEditTargetRequiredWarning_(
+        spreadsheet,
+        settingsSheet,
+        ui,
+        String(error.message || error),
+      );
+      return;
+    }
+    ui.alert(
+      '任意ファイル名を追加できませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+    return;
+  }
+
+  const prompt = ui.prompt(
+    '任意ファイル名を1件追加',
+    `「${selected.characterCode}」へ追加する完成形のPNGファイル名を入力してください。`
+      + '\n登録直後には一覧を再生成しません。内容を確認後、「キャラクター別一覧を再生成」を実行してください。',
+    ui.ButtonSet.OK_CANCEL,
+  );
+  if (prompt.getSelectedButton() !== ui.Button.OK) return;
+
+  try {
+    const result = addDirectFileName_(
+      settingsSheet,
+      selected.characterCode,
+      prompt.getResponseText(),
+    );
+    showIndividualSettings_(settingsSheet, true);
+    SpreadsheetApp.flush();
+    try {
+      settingsSheet.activate();
+      settingsSheet.getRange(result.row, 1).activate();
+    } catch (ignored) {
+      // セル移動に失敗しても、直接追加設定の登録結果は維持する。
+    }
+    spreadsheet.toast(
+      `「${result.finalName}」を${result.characterCode}の直接追加へ登録しました。`
+        + '内容を確認後、一覧を再生成してください。',
+      '個別対応',
+      7,
+    );
+  } catch (error) {
+    if (error && error.code === 'EDIT_TARGET_REQUIRED') {
+      showEditTargetRequiredWarning_(
+        spreadsheet,
+        settingsSheet,
+        ui,
+        String(error.message || error),
+      );
+      return;
+    }
+    ui.alert(
+      '任意ファイル名を追加できませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function toggleIndividualSettings() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がないため個別対応を表示できません。');
+    return;
+  }
+  try {
+    const exceptions = resolveSettingsLayouts_(settingsSheet).exceptions;
+    const shouldShow = settingsSheet.isRowHiddenByUser(exceptions.titleRow);
+    showIndividualSettings_(settingsSheet, shouldShow);
+    spreadsheet.toast(
+      shouldShow ? '個別対応を表示しました。' : '個別対応を非表示にしました。',
+      '個別対応',
+      3,
+    );
+  } catch (error) {
+    ui.alert(
+      '個別対応の表示を切り替えられませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function copyCharacterDefinitions() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がありません。先に正式名への移行または初期化を行ってください。');
+    return;
+  }
+
+  try {
+    const model = readDefinitionModelFromSettings_(settingsSheet);
+    const registered = (model.characters || [])
+      .filter((character) => character.referenceName || character.outputCode)
+      .map((character) => `${character.referenceName}（${character.outputCode}）`)
+      .join('、');
+    const sourcePrompt = ui.prompt(
+      'キャラクター定義を複製',
+      `複製元の参照名または出力コードを入力してください。\n登録済み：${registered}`,
+      ui.ButtonSet.OK_CANCEL,
+    );
+    if (sourcePrompt.getSelectedButton() !== ui.Button.OK) return;
+    const targetPrompt = ui.prompt(
+      'キャラクター定義を複製',
+      `複製先の参照名または出力コードを入力してください。\n登録済み：${registered}`,
+      ui.ButtonSet.OK_CANCEL,
+    );
+    if (targetPrompt.getSelectedButton() !== ui.Button.OK) return;
+
+    const result = copyCharacterDefinitions_(
+      settingsSheet,
+      sourcePrompt.getResponseText(),
+      targetPrompt.getResponseText(),
+    );
+    SpreadsheetApp.flush();
+    ui.alert(
+      'キャラクター定義を複製しました。',
+      `${result.sourceReference} → ${result.targetReference}\n`
+        + `Body ${result.bodyCount}件 / Head ${result.headCount}件 / 表情 ${result.expressionCount}件\n`
+        + '衣装名・Headセット名・表情名などを確認し、修正後に「キャラクター別一覧を再生成」を実行してください。',
+      ui.ButtonSet.OK,
+    );
+  } catch (error) {
+    ui.alert(
+      'キャラクター定義を複製できませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function copyCharacterDefinitions_(settingsSheet, sourceInput, targetInput) {
+  const sourceText = String(sourceInput || '').trim();
+  const targetText = String(targetInput || '').trim();
+  if (!sourceText || !targetText) {
+    throw new Error('複製元と複製先を入力してください。設定は変更していません。');
+  }
+
+  const initialModel = readDefinitionModelFromSettings_(settingsSheet);
+  const sourceCharacter = findRegisteredCharacter_(initialModel, sourceText);
+  const targetCharacter = findRegisteredCharacter_(initialModel, targetText);
+  if (!sourceCharacter || !targetCharacter) {
+    throw new Error('登録されていないキャラクターが指定されました。設定は変更していません。');
+  }
+  if (sourceCharacter.referenceName === targetCharacter.referenceName) {
+    throw new Error('複製元と複製先が同じです。設定は変更していません。');
+  }
+
+  const sourceRows = definitionRowsForCharacter_(
+    initialModel,
+    sourceCharacter,
+  );
+  const targetRows = definitionRowsForCharacter_(
+    initialModel,
+    targetCharacter,
+  );
+  if (targetRows.body.length || targetRows.head.length || targetRows.expressions.length) {
+    throw new Error(
+      `複製先「${targetCharacter.referenceName}」にはBody／Head／表情の定義がすでにあります。既存定義は上書きしていません。`,
+    );
+  }
+  if (!sourceRows.body.length && !sourceRows.head.length && !sourceRows.expressions.length) {
+    throw new Error(`複製元「${sourceCharacter.referenceName}」に内容のある定義がありません。`);
+  }
+
+  const insertedOperations = [];
+  let mutationStarted = false;
+  try {
+    mutationStarted = true;
+    ensureExpressionCharacterColumn_(settingsSheet);
+    const sectionResults = {};
+    [
+      { key: 'expressions', modelKey: 'expressions', width: 50, spans: [16, 16, 6, 12] },
+      { key: 'head', modelKey: 'headDefinitions', width: 56, spans: [18, 8, 18, 6, 6] },
+      { key: 'body', modelKey: 'bodyDefinitions', width: 59, spans: [15, 8, 14, 6, 6, 5, 5] },
+    ].forEach((section) => {
+      const currentModel = readDefinitionModelFromSettings_(settingsSheet);
+      const currentLayouts = resolveSettingsLayouts_(settingsSheet);
+      const currentRows = currentModel[section.modelKey] || [];
+      const emptyRows = currentRows.filter((definition) => (
+        section.key === 'body'
+          ? !isMeaningfulBodyDefinition_(definition)
+          : section.key === 'head'
+            ? !isMeaningfulHeadDefinition_(definition)
+            : !isMeaningfulExpressionDefinition_(definition)
+      ));
+      const definitionsToCopy = sourceRows[section.key];
+      const shortage = Math.max(0, definitionsToCopy.length - emptyRows.length);
+      if (shortage) {
+        const insertAt = currentLayouts[section.key].nextTitleRow;
+        settingsSheet.insertRowsBefore(insertAt, shortage * 2);
+        insertedOperations.push({ insertAt, rowCount: shortage * 2 });
+      }
+
+      const refreshedModel = readDefinitionModelFromSettings_(settingsSheet);
+      const destinationRows = (refreshedModel[section.modelKey] || []).filter((definition) => (
+        section.key === 'body'
+          ? !isMeaningfulBodyDefinition_(definition)
+          : section.key === 'head'
+            ? !isMeaningfulHeadDefinition_(definition)
+            : !isMeaningfulExpressionDefinition_(definition)
+      ));
+      if (destinationRows.length < definitionsToCopy.length) {
+        throw new Error(`${SETTINGS_LAYOUT_[section.key].title}の追加先を確保できませんでした。`);
+      }
+
+      const characterColumn = SETTINGS_LAYOUT_[section.key].columns.character;
+      definitionsToCopy.forEach((sourceDefinition, index) => {
+        const destination = destinationRows[index];
+        const destinationRange = settingsSheet.getRange(
+          destination.row,
+          1,
+          2,
+          section.width,
+        );
+        destinationRange.breakApart();
+        settingsSheet
+          .getRange(sourceDefinition.row, 1, 2, section.width)
+          .copyTo(
+            destinationRange,
+            SpreadsheetApp.CopyPasteType.PASTE_NORMAL,
+            false,
+          );
+        destinationRange.breakApart();
+        mergeDefinitionRow_(settingsSheet, destination.row, section.spans);
+        settingsSheet
+          .getRange(destination.row, characterColumn)
+          .setValue(targetCharacter.outputCode);
+      });
+      sectionResults[section.key] = definitionsToCopy.length;
+    });
+
+    setSelectedSettingsCharacter_(settingsSheet, targetCharacter.outputCode);
+    applySettingsWorkView_(settingsSheet);
+    return {
+      sourceReference: sourceCharacter.referenceName,
+      targetReference: targetCharacter.referenceName,
+      targetCode: targetCharacter.outputCode,
+      bodyCount: sectionResults.body,
+      headCount: sectionResults.head,
+      expressionCount: sectionResults.expressions,
+      insertedPhysicalRows: insertedOperations.reduce(
+        (sum, operation) => sum + operation.rowCount,
+        0,
+      ),
+    };
+  } catch (error) {
+    if (mutationStarted) {
+      rollbackCharacterDefinitionCopy_(
+        settingsSheet,
+        targetCharacter,
+        insertedOperations,
+      );
+    }
+    throw error;
+  }
+}
+
+function mergeDefinitionRow_(settingsSheet, row, spans) {
+  let column = 1;
+  (spans || []).forEach((span) => {
+    settingsSheet.getRange(row, column, 2, span).merge();
+    column += span;
+  });
+}
+
+function settingsDefinitionSectionSpec_(sectionKey) {
+  const specs = {
+    characters: {
+      label: 'キャラクター',
+      modelKey: 'characters',
+      meaningful: isMeaningfulCharacterDefinition_,
+      requiresCharacter: false,
+    },
+    body: {
+      label: 'Body定義',
+      modelKey: 'bodyDefinitions',
+      meaningful: isMeaningfulBodyDefinition_,
+      requiresCharacter: true,
+    },
+    head: {
+      label: 'Head定義',
+      modelKey: 'headDefinitions',
+      meaningful: isMeaningfulHeadDefinition_,
+      requiresCharacter: true,
+    },
+    expressions: {
+      label: '表情定義',
+      modelKey: 'expressions',
+      meaningful: isMeaningfulExpressionDefinition_,
+      requiresCharacter: true,
+    },
+    blinks: {
+      label: '目パチ定義',
+      modelKey: 'blinks',
+      meaningful: isMeaningfulBlinkDefinition_,
+      requiresCharacter: false,
+    },
+    exceptions: {
+      label: '個別対応',
+      modelKey: 'exceptions',
+      meaningful: isMeaningfulExceptionDefinition_,
+      requiresCharacter: false,
+    },
+  };
+  const spec = specs[sectionKey];
+  if (!spec) throw new Error(`追加対象の定義種別を認識できません：${sectionKey}`);
+  return spec;
+}
+
+function addSettingsDefinitionRow_(settingsSheet, sectionKey) {
+  const spec = settingsDefinitionSectionSpec_(sectionKey);
+  const layouts = resolveSettingsLayouts_(settingsSheet);
+  const layout = layouts[sectionKey];
+  let registeredCodes = [];
+  let characterCode = '';
+  if (spec.requiresCharacter) {
+    const selected = requireSelectedRegisteredCharacter_(settingsSheet, layouts);
+    registeredCodes = selected.registeredCodes;
+    characterCode = selected.characterCode;
+  }
+
+  const rows = readSettingsDefinitionsForSection_(settingsSheet, layout, sectionKey);
+  let destination = rows.find((definition) => !spec.meaningful(definition));
+  let inserted = false;
+  if (!destination) {
+    const template = rows.find((definition) => spec.meaningful(definition)) || rows[0] || null;
+    let destinationRow;
+    if (sectionKey === 'exceptions') {
+      destinationRow = settingsSheet.getMaxRows() + 1;
+      settingsSheet.insertRowsAfter(settingsSheet.getMaxRows(), layout.rowStep);
+    } else {
+      destinationRow = layout.nextTitleRow - 2;
+      settingsSheet.insertRowsBefore(destinationRow, layout.rowStep);
+    }
+    inserted = true;
+    prepareInsertedSettingsDefinitionRow_(
+      settingsSheet,
+      sectionKey,
+      destinationRow,
+      template ? template.row : null,
+    );
+    destination = { row: destinationRow };
+  }
+  if (!destination) {
+    throw new Error(`${spec.label}の追加先を確保できませんでした。`);
+  }
+
+  if (spec.requiresCharacter) {
+    settingsSheet.getRange(destination.row, layout.columns.character).setValue(characterCode);
+  }
+  if (sectionKey === 'body') {
+    if (!destination.underwear) {
+      settingsSheet.getRange(destination.row, layout.columns.underwear).setValue('なし');
+    }
+    if (!destination.wet) {
+      settingsSheet.getRange(destination.row, layout.columns.wet).setValue('なし');
+    }
+  } else if (sectionKey === 'head') {
+    if (!destination.wet) {
+      settingsSheet.getRange(destination.row, layout.columns.wet).setValue('なし');
+    }
+  }
+
+  applySingleDefinitionRowValidation_(
+    settingsSheet,
+    sectionKey,
+    destination.row,
+    registeredCodes,
+  );
+  if (sectionKey === 'exceptions') {
+    if (settingsSheet.isRowHiddenByUser(layout.titleRow)) {
+      settingsSheet.hideRows(destination.row, layout.rowStep);
+    }
+  } else {
+    settingsSheet.showRows(destination.row, layout.rowStep);
+  }
+  return {
+    sectionKey,
+    label: spec.label,
+    row: destination.row,
+    characterCode,
+    inserted,
+  };
+}
+
+function requireSelectedRegisteredCharacter_(settingsSheet, resolvedLayouts) {
+  const layouts = resolvedLayouts || resolveSettingsLayouts_(settingsSheet);
+  const characters = readSettingsDefinitionsForSection_(
+    settingsSheet,
+    layouts.characters,
+    'characters',
+  );
+  const registeredCodes = registeredCharacterCodes_({ characters });
+  const selectedValue = readSettingText_(
+    settingsSheet,
+    SETTINGS_LAYOUT_.editTarget.row,
+    SETTINGS_LAYOUT_.editTarget.inputColumn,
+  );
+  const characterCode = selectedValue || SETTINGS_LAYOUT_.editTarget.allValue;
+  if (
+    characterCode === SETTINGS_LAYOUT_.editTarget.allValue
+    || !registeredCodes.includes(characterCode)
+  ) {
+    const current = selectedValue || '未選択';
+    const error = new Error(
+      `設定上部の「編集対象キャラクター」で対象を1人選択してから再実行してください。現在値: ${current}`,
+    );
+    error.code = 'EDIT_TARGET_REQUIRED';
+    throw error;
+  }
+  return {
+    characterCode,
+    registeredCodes,
+    character: characters.find((item) => item.outputCode === characterCode) || null,
+  };
+}
+
+function focusSettingsEditTarget_(spreadsheet, settingsSheet) {
+  let range = null;
+  try {
+    range = settingsSheet.getRange(
+      SETTINGS_LAYOUT_.editTarget.row,
+      SETTINGS_LAYOUT_.editTarget.inputColumn,
+    );
+  } catch (ignored) {
+    // alertとtoastによる操作案内を優先する。
+  }
+  let focused = false;
+  try {
+    spreadsheet.setActiveSheet(settingsSheet);
+  } catch (ignored) {
+    // 後続のシート・セル選択と警告表示を優先する。
+  }
+  try {
+    settingsSheet.activate();
+  } catch (ignored) {
+    // 警告表示は必ず継続する。
+  }
+  try {
+    if (range) {
+      range.activate();
+      focused = true;
+    }
+  } catch (ignored) {
+    // セル選択に失敗してもalertとtoastで操作を案内する。
+  }
+  return focused;
+}
+
+function showEditTargetRequiredWarning_(spreadsheet, settingsSheet, ui, message) {
+  focusSettingsEditTarget_(spreadsheet, settingsSheet);
+  try {
+    spreadsheet.toast(message, '編集対象キャラクターを選択してください', 8);
+  } catch (ignored) {
+    // toastに失敗しても、次のalertを必ず表示する。
+  }
+  ui.alert(
+    '編集対象キャラクターを選択してください',
+    message,
+    ui.ButtonSet.OK,
+  );
+}
+
+function readSettingsDefinitionsForSection_(settingsSheet, layout, sectionKey) {
+  if (!layout.rowCount) return [];
+  const totalSpan = SETTINGS_SECTION_COLUMNS_[sectionKey]
+    .reduce((sum, column) => sum + column.span, 0);
+  const matrix = settingsSheet.getRange(
+    layout.dataStartRow,
+    1,
+    layout.rowCount * layout.rowStep,
+    totalSpan,
+  ).getValues();
+  const definitions = [];
+  for (let index = 0; index < layout.rowCount; index += 1) {
+    const row = layout.dataStartRow + index * layout.rowStep;
+    const value = (column) => sectionMatrixValue_(matrix, index, layout, column);
+    const text = (column) => sectionMatrixText_(matrix, index, layout, column);
+    if (sectionKey === 'characters') {
+      definitions.push({
+        row,
+        referenceName: text(layout.columns.referenceName),
+        outputCode: text(layout.columns.outputCode),
+        enabled: value(layout.columns.enabled),
+      });
+    } else if (sectionKey === 'body') {
+      definitions.push({
+        row,
+        displayName: text(layout.columns.displayName),
+        characterReference: text(layout.columns.character),
+        assetSetCode: text(layout.columns.code),
+        durability: value(layout.columns.durability),
+        underwear: value(layout.columns.underwear),
+        wet: value(layout.columns.wet),
+        enabled: value(layout.columns.enabled),
+      });
+    } else if (sectionKey === 'head') {
+      definitions.push({
+        row,
+        displayName: text(layout.columns.displayName),
+        characterReference: text(layout.columns.character),
+        assetSetCode: text(layout.columns.code),
+        wet: value(layout.columns.wet),
+        enabled: value(layout.columns.enabled),
+      });
+    } else if (sectionKey === 'expressions') {
+      definitions.push({
+        row,
+        referenceName: text(layout.columns.referenceName),
+        outputCode: text(layout.columns.outputCode),
+        enabled: value(layout.columns.enabled),
+        characterReference: text(layout.columns.character),
+      });
+    } else if (sectionKey === 'blinks') {
+      definitions.push({
+        row,
+        referenceName: text(layout.columns.referenceName),
+        outputNumber: text(layout.columns.outputNumber),
+        appearance: text(layout.columns.appearance),
+        enabled: value(layout.columns.enabled),
+      });
+    } else if (sectionKey === 'exceptions') {
+      definitions.push({
+        row,
+        operation: text(layout.columns.operation),
+        target: text(layout.columns.target),
+        replacement: text(layout.columns.replacement),
+        enabled: value(layout.columns.enabled),
+      });
+    }
+  }
+  return definitions;
+}
+
+function prepareInsertedSettingsDefinitionRow_(settingsSheet, sectionKey, row, templateRow) {
+  const columns = SETTINGS_SECTION_COLUMNS_[sectionKey];
+  const totalSpan = columns.reduce((sum, column) => sum + column.span, 0);
+  const targetRange = settingsSheet.getRange(row, 1, 2, totalSpan);
+  targetRange.breakApart();
+  if (templateRow) {
+    const templateRange = settingsSheet.getRange(templateRow, 1, 2, totalSpan);
+    templateRange.copyTo(
+      targetRange,
+      SpreadsheetApp.CopyPasteType.PASTE_FORMAT,
+      false,
+    );
+    templateRange.copyTo(
+      targetRange,
+      SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION,
+      false,
+    );
+    settingsSheet.setRowHeight(row, settingsSheet.getRowHeight(templateRow));
+    settingsSheet.setRowHeight(row + 1, settingsSheet.getRowHeight(templateRow + 1));
+  } else {
+    drawSingleSettingsDefinitionRow_(settingsSheet, sectionKey, row);
+  }
+  mergeDefinitionRow_(settingsSheet, row, columns.map((column) => column.span));
+}
+
+function drawSingleSettingsDefinitionRow_(settingsSheet, sectionKey, row) {
+  const C = ASSET_PREVIEW.COLORS;
+  let columnIndex = 1;
+  SETTINGS_SECTION_COLUMNS_[sectionKey].forEach((column, columnOffset) => {
+    const range = settingsSheet.getRange(row, columnIndex, 2, column.span);
+    range
+      .setBackground(C.input)
+      .setFontColor('#98A2B3')
+      .setFontFamily('Noto Sans JP')
+      .setFontSize(9)
+      .setFontWeight('normal')
+      .setHorizontalAlignment(
+        columnOffset === 1 || column.label.includes('コード') ? 'left' : 'center',
+      )
+      .setVerticalAlignment('middle')
+      .setWrap(true)
+      .setBorder(
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        C.grid,
+        SpreadsheetApp.BorderStyle.SOLID,
+      );
+    columnIndex += column.span;
+  });
+  settingsSheet.setRowHeights(row, 2, ASSET_PREVIEW.GRID_HEIGHT_PX);
+}
+
+function applySingleDefinitionRowValidation_(settingsSheet, sectionKey, row, registeredCodes) {
+  const layout = SETTINGS_LAYOUT_[sectionKey];
+  if (sectionKey === 'body' || sectionKey === 'head' || sectionKey === 'expressions') {
+    applyValueListValidation_(
+      settingsSheet.getRange(row, layout.columns.character),
+      registeredCodes,
+    );
+  } else if (sectionKey === 'exceptions') {
+    applyValueListValidation_(
+      settingsSheet.getRange(row, layout.columns.operation),
+      ['除外', '直接追加'],
+    );
+  }
+}
+
+function addExactFileExclusion_(settingsSheet, targetFileName) {
+  const target = String(targetFileName || '').trim();
+  if (!target) throw new Error('除外する最終ファイル名を入力してください。');
+
+  const model = readDefinitionModelFromSettings_(settingsSheet);
+  const candidates = expandAssetDefinitionsBase_(model);
+  if (!candidates.some((asset) => asset.finalName === target)) {
+    throw new Error(`現在の使用中定義から「${target}」は生成されません。ファイル名を確認してください。`);
+  }
+  const duplicate = (model.exceptions || []).some((exception) => (
+    isEnabled_(exception.enabled)
+    && normalizeExceptionOperation_(exception.operation) === '除外'
+    && String(exception.target || '').trim() === target
+  ));
+  if (duplicate) throw new Error(`「${target}」はすでに除外対象です。`);
+
+  const destination = addSettingsDefinitionRow_(settingsSheet, 'exceptions');
+  const layout = SETTINGS_LAYOUT_.exceptions;
+  settingsSheet.getRange(destination.row, layout.columns.operation).setValue('除外');
+  settingsSheet.getRange(destination.row, layout.columns.target).setValue(target);
+  settingsSheet.getRange(destination.row, layout.columns.replacement).setValue('');
+  settingsSheet.getRange(destination.row, layout.columns.enabled).setValue('✓');
+  return { row: destination.row, target, inserted: destination.inserted };
+}
+
+function addDirectFileName_(settingsSheet, expectedCharacterCode, inputFileName) {
+  const selected = requireSelectedRegisteredCharacter_(settingsSheet);
+  if (
+    expectedCharacterCode
+    && selected.characterCode !== String(expectedCharacterCode).trim()
+  ) {
+    const error = new Error(
+      `入力中に編集対象キャラクターが変更されました。`
+        + `現在値: ${selected.characterCode}。対象を確認してから再実行してください。`,
+    );
+    error.code = 'EDIT_TARGET_REQUIRED';
+    throw error;
+  }
+
+  const finalName = requireValidPngFileName_(inputFileName);
+  assertDirectFileMatchesCharacter_(finalName, selected.characterCode);
+  const model = readDefinitionModelFromSettings_(settingsSheet);
+  const generatedDuplicate = expandAssetDefinitionsBase_(model)
+    .some((asset) => asset.finalName === finalName);
+  if (generatedDuplicate) {
+    throw new Error(
+      `「${finalName}」は現在の組み合わせ定義から生成済みです。直接追加は登録しませんでした。`,
+    );
+  }
+  const directDuplicate = (model.exceptions || []).some((exception) => (
+    isEnabled_(exception.enabled)
+    && normalizeExceptionOperation_(exception.operation) === '直接追加'
+    && String(exception.target || '').trim() === finalName
+  ));
+  if (directDuplicate) {
+    throw new Error(`「${finalName}」は使用中の直接追加へすでに登録されています。`);
+  }
+
+  const destination = addSettingsDefinitionRow_(settingsSheet, 'exceptions');
+  const layout = SETTINGS_LAYOUT_.exceptions;
+  settingsSheet.getRange(destination.row, layout.columns.operation).setValue('直接追加');
+  settingsSheet.getRange(destination.row, layout.columns.target).setValue(finalName);
+  settingsSheet
+    .getRange(destination.row, layout.columns.replacement)
+    .setValue(selected.characterCode);
+  settingsSheet.getRange(destination.row, layout.columns.enabled).setValue('✓');
+  ensureDirectAddExceptionHeader_(settingsSheet);
+  return {
+    row: destination.row,
+    characterCode: selected.characterCode,
+    finalName,
+    inserted: destination.inserted,
+  };
+}
+
+function ensureDirectAddExceptionHeader_(settingsSheet) {
+  const layout = resolveSettingsLayouts_(settingsSheet).exceptions;
+  const definition = SETTINGS_SECTION_COLUMNS_.exceptions.find(
+    (column) => column.key === 'replacement',
+  );
+  if (!definition) return;
+  const header = settingsSheet.getRange(layout.headerRow, layout.columns.replacement);
+  if (String(header.getValue() || '').trim() !== definition.label) {
+    header.setValue(definition.label);
+  }
+}
+
+function requireValidPngFileName_(inputFileName) {
+  const raw = String(inputFileName == null ? '' : inputFileName);
+  if (!raw.trim()) throw new Error('追加するPNGファイル名を入力してください。');
+  if (raw !== raw.trim()) {
+    throw new Error('ファイル名の先頭または末尾に空白を含めることはできません。');
+  }
+  const issue = pngFileNameIssue_(raw);
+  if (issue) throw new Error(issue);
+  return raw;
+}
+
+function pngFileNameIssue_(fileName) {
+  const value = String(fileName == null ? '' : fileName);
+  if (!value) return 'PNGファイル名が空欄です。';
+  if (/[\\/:*?"<>|\r\n]/.test(value)) {
+    return `PNGファイル名に使用できない文字が含まれています：${value}`;
+  }
+  if (!/\.png$/i.test(value)) {
+    return `PNGファイル名は拡張子「.png」を含む完成形で入力してください：${value}`;
+  }
+  return '';
+}
+
+function assertDirectFileMatchesCharacter_(fileName, characterCode) {
+  const issue = directFileCharacterIssue_(fileName, characterCode);
+  if (issue) throw new Error(issue);
+}
+
+function directFileCharacterIssue_(fileName, characterCode) {
+  if (!/^ADV(?:Body|Head)_/.test(fileName)) return '';
+  if (
+    fileName.startsWith(`ADVBody_${characterCode}_`)
+    || fileName.startsWith(`ADVHead_${characterCode}_`)
+  ) return '';
+  return `標準形式のファイル名が対象キャラクター「${characterCode}」と一致しません：${fileName}`;
+}
+
+function showIndividualSettings_(settingsSheet, visible) {
+  const exceptions = resolveSettingsLayouts_(settingsSheet).exceptions;
+  const count = settingsSheet.getMaxRows() - exceptions.titleRow + 1;
+  if (visible) {
+    settingsSheet.showRows(exceptions.titleRow, count);
+  } else {
+    settingsSheet.hideRows(exceptions.titleRow, count);
+  }
+}
+
+function findRegisteredCharacter_(model, input) {
+  const normalized = String(input || '').trim().toLowerCase();
+  const matches = (model.characters || []).filter((character) => (
+    String(character.referenceName || '').trim().toLowerCase() === normalized
+    || String(character.outputCode || '').trim().toLowerCase() === normalized
+  ));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function definitionRowsForCharacter_(model, characterOrToken) {
+  const character = typeof characterOrToken === 'object'
+    ? characterOrToken
+    : findCharacterByExactToken_(model, characterOrToken);
+  if (!character) return { body: [], head: [], expressions: [] };
+  const belongsToCharacter = (token) => (
+    token === character.outputCode || token === character.referenceName
+  );
+  return {
+    body: (model.bodyDefinitions || []).filter((definition) => (
+      belongsToCharacter(definition.characterReference)
+      && isMeaningfulBodyDefinition_(definition)
+    )),
+    head: (model.headDefinitions || []).filter((definition) => (
+      belongsToCharacter(definition.characterReference)
+      && isMeaningfulHeadDefinition_(definition)
+    )),
+    expressions: (model.expressions || []).filter((definition) => (
+      belongsToCharacter(effectiveExpressionCharacterReference_(definition))
+      && isMeaningfulExpressionDefinition_(definition)
+    )),
+  };
+}
+
+function findCharacterByExactToken_(model, token) {
+  const value = String(token || '').trim();
+  return (model.characters || []).find((character) => (
+    character.outputCode === value || character.referenceName === value
+  )) || null;
+}
+
+function isMeaningfulBodyDefinition_(definition) {
+  return Boolean(
+    String(definition.displayName || '').trim()
+    || String(definition.characterReference || '').trim()
+    || String(definition.assetSetCode || '').trim()
+    || String(definition.durability || '').trim()
+    || isEnabled_(definition.enabled)
+    || normalizeBinaryOption_(definition.underwear) === 'あり'
+    || normalizeBinaryOption_(definition.wet) === 'あり',
+  );
+}
+
+function isMeaningfulHeadDefinition_(definition) {
+  return Boolean(
+    String(definition.displayName || '').trim()
+    || String(definition.characterReference || '').trim()
+    || String(definition.assetSetCode || '').trim()
+    || isEnabled_(definition.enabled)
+    || normalizeBinaryOption_(definition.wet) === 'あり',
+  );
+}
+
+function isMeaningfulExpressionDefinition_(definition) {
+  return Boolean(
+    String(definition.referenceName || '').trim()
+    || String(definition.outputCode || '').trim()
+    || String(definition.characterReference || '').trim()
+    || isEnabled_(definition.enabled),
+  );
+}
+
+function isMeaningfulCharacterDefinition_(definition) {
+  return Boolean(
+    String(definition.referenceName || '').trim()
+    || String(definition.outputCode || '').trim()
+    || isEnabled_(definition.enabled),
+  );
+}
+
+function isMeaningfulBlinkDefinition_(definition) {
+  return Boolean(
+    String(definition.referenceName || '').trim()
+    || String(definition.outputNumber || '').trim()
+    || String(definition.appearance || '').trim()
+    || isEnabled_(definition.enabled),
+  );
+}
+
+function isMeaningfulExceptionDefinition_(definition) {
+  return Boolean(
+    String(definition.operation || '').trim()
+    || String(definition.target || '').trim()
+    || String(definition.replacement || '').trim()
+    || isEnabled_(definition.enabled),
+  );
+}
+
+function rollbackCharacterDefinitionCopy_(settingsSheet, targetCharacter, insertedOperations) {
+  try {
+    const currentModel = readDefinitionModelFromSettings_(settingsSheet);
+    const targetRows = definitionRowsForCharacter_(currentModel, targetCharacter);
+    [
+      { key: 'body', width: 59 },
+      { key: 'head', width: 56 },
+      { key: 'expressions', width: 50 },
+    ].forEach((section) => {
+      targetRows[section.key].forEach((definition) => {
+        settingsSheet.getRange(definition.row, 1, 2, section.width).clearContent();
+      });
+    });
+  } catch (ignored) {
+    // 後続の挿入行削除を優先する。
+  }
+  insertedOperations.slice().reverse().forEach((operation) => {
+    try {
+      settingsSheet.deleteRows(operation.insertAt, operation.rowCount);
+    } catch (ignored) {
+      // 元の例外を呼び出し元へ返す。
+    }
+  });
+}
+
+function updateSettingsLayout() {
+  repairSettingsLayout();
+}
+
+function resetSettingsDataToInitial() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がないため初期状態へ戻せません。');
+    return;
+  }
+  const confirmation = ui.prompt(
+    '設定データを初期状態へ戻す',
+    '設定内容が初期状態へ戻り、Rena／Narumi等の手入力定義が失われます。実行前に「設定」の退避コピーを作成します。\n続ける場合は「初期化」と入力してください。',
+    ui.ButtonSet.OK_CANCEL,
+  );
+  if (confirmation.getSelectedButton() !== ui.Button.OK) return;
+  if (confirmation.getResponseText() !== '初期化') {
+    ui.alert('確認文字列が一致しないため、何も変更していません。');
+    return;
+  }
+
+  try {
+    const result = resetSettingsDataToInitial_(
+      spreadsheet,
+      settingsSheet,
+      confirmation.getResponseText(),
+      new Date(),
+    );
+    SpreadsheetApp.flush();
+    ui.alert(
+      '設定データを初期状態へ戻しました。',
+      `初期化前の設定は「${result.backupName}」へ退避しました。内容を確認後、「キャラクター別一覧を再生成」を実行してください。`,
+      ui.ButtonSet.OK,
+    );
+  } catch (error) {
+    ui.alert(
+      '設定データを初期状態へ戻せませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+// 旧メニュー・既存トリガーとの互換用。通常初期化はデータだけを戻す。
+function initializeSettingsCompletely() {
+  resetSettingsDataToInitial();
+}
+
+function initializeSettingsCompletely_(spreadsheet, settingsSheet, confirmationText, now) {
+  return resetSettingsDataToInitial_(
+    spreadsheet,
+    settingsSheet,
+    confirmationText,
+    now,
+  );
+}
+
+function resetSettingsDataToInitial_(spreadsheet, settingsSheet, confirmationText, now) {
+  if (confirmationText !== '初期化') {
+    return { cancelled: true, backupName: null };
+  }
+  const backup = createSettingsBackup_(spreadsheet, settingsSheet, now || new Date());
+  let mutationStarted = false;
+  let resetResult = null;
+  try {
+    const layouts = validateSettingsSchemaForDataReset_(settingsSheet);
+    mutationStarted = true;
+    resetResult = resetSettingsLogicalData_(
+      settingsSheet,
+      layouts,
+      initialDefinitionModel_(),
+    );
+  } catch (error) {
+    throw new Error(
+      `${mutationStarted ? 'データ初期化の途中で失敗しました。' : '正式な設定レイアウトを認識できないため、データは変更していません。'}退避シート「${backup.getName()}」は残しています。${String(error && error.message ? error.message : error)}`,
+    );
+  }
+  return {
+    cancelled: false,
+    backupName: backup.getName(),
+    backupSheet: backup,
+    mode: 'data-only',
+    clearedLogicalCells: resetResult.clearedLogicalCells,
+    assignedLogicalCells: resetResult.assignedLogicalCells,
+  };
+}
+
+function repairSettingsLayout() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const ui = SpreadsheetApp.getUi();
+  if (!settingsSheet) {
+    ui.alert('「設定」がないためレイアウトを修復できません。');
+    return;
+  }
+  const confirmation = ui.prompt(
+    '設定レイアウトを修復',
+    '設定シートを一時的に非表示にし、構造を修復します。実行前に退避コピーを作成します。\n続ける場合は「修復」と入力してください。',
+    ui.ButtonSet.OK_CANCEL,
+  );
+  if (confirmation.getSelectedButton() !== ui.Button.OK) return;
+  if (confirmation.getResponseText() !== '修復') {
+    ui.alert('確認文字列が一致しないため、何も変更していません。');
+    return;
+  }
+
+  try {
+    const result = repairSettingsLayout_(
+      spreadsheet,
+      settingsSheet,
+      confirmation.getResponseText(),
+      new Date(),
+    );
+    SpreadsheetApp.flush();
+    ui.alert(
+      '設定レイアウトを修復しました。',
+      `修復前の設定は「${result.backupName}」へ退避しました。修復方式: ${result.repairMode}`,
+      ui.ButtonSet.OK,
+    );
+  } catch (error) {
+    ui.alert(
+      '設定レイアウトを修復できませんでした。',
+      String(error && error.message ? error.message : error),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function repairSettingsLayout_(spreadsheet, settingsSheet, confirmationText, now) {
+  if (confirmationText !== '修復') {
+    return { cancelled: true, backupName: null };
+  }
+  const backup = createSettingsBackup_(spreadsheet, settingsSheet, now || new Date());
+  const navigation = moveSettingsOutOfViewForRepair_(spreadsheet, settingsSheet);
+  let repairedSheet = settingsSheet;
+  let repairMode = '既存構造を一回整形';
+  try {
+    let sectionsRecognized = true;
+    try {
+      resolveSettingsLayouts_(settingsSheet);
+    } catch (ignored) {
+      sectionsRecognized = false;
+    }
+    if (sectionsRecognized) {
+      updateSettingsLayout_(settingsSheet);
+    } else {
+      repairedSheet = preparePreviewSheet_(
+        spreadsheet,
+        ASSET_PREVIEW.SETTINGS_SHEET,
+        ASSET_PREVIEW.SETTINGS_ROWS,
+        ASSET_PREVIEW.SETTINGS_COLUMNS,
+      );
+      buildSettingsPreview_(repairedSheet);
+      repairMode = '正式スキーマを一回再構築';
+    }
+    repairedSheet.showSheet();
+    spreadsheet.setActiveSheet(repairedSheet);
+    if (navigation.temporarySheet) {
+      spreadsheet.deleteSheet(navigation.temporarySheet);
+    }
+  } catch (error) {
+    try {
+      backup.showSheet();
+      spreadsheet.setActiveSheet(backup);
+    } catch (ignored) {
+      // 少なくとも退避シート自体は残す。
+    }
+    throw new Error(
+      `修復途中で失敗しました。退避シート「${backup.getName()}」を残しています。${String(error && error.message ? error.message : error)}`,
+    );
+  }
+  return {
+    cancelled: false,
+    backupName: backup.getName(),
+    backupSheet: backup,
+    settingsSheet: repairedSheet,
+    repairMode,
+    hiddenDuringRepair: true,
+    fullDrawPasses: 1,
+  };
+}
+
+function moveSettingsOutOfViewForRepair_(spreadsheet, settingsSheet) {
+  let destination = spreadsheet.getSheets().find((sheet) => (
+    sheet !== settingsSheet
+    && (!sheet.isSheetHidden || !sheet.isSheetHidden())
+  ));
+  let temporarySheet = null;
+  if (!destination) {
+    temporarySheet = spreadsheet.insertSheet(
+      nextAvailableSheetName_(spreadsheet, '一時_設定修復'),
+    );
+    destination = temporarySheet;
+  }
+  destination.showSheet();
+  spreadsheet.setActiveSheet(destination);
+  settingsSheet.hideSheet();
+  return { destination, temporarySheet };
+}
+
+function validateSettingsSchemaForDataReset_(settingsSheet) {
+  const layouts = resolveSettingsLayouts_(settingsSheet);
+  const initialModel = initialDefinitionModel_();
+  const requiredCounts = {
+    characters: initialModel.characters.length,
+    body: initialModel.bodyDefinitions.length,
+    head: initialModel.headDefinitions.length,
+    expressions: initialModel.expressions.length,
+    blinks: initialModel.blinks.length,
+    exceptions: ASSET_PREVIEW.EXCEPTION_SLOTS,
+  };
+  const issues = [];
+  const control = SETTINGS_LAYOUT_.editTarget;
+  if (readSettingText_(settingsSheet, control.row, control.labelColumn) !== control.label) {
+    issues.push(`${control.label}（A5:L6）`);
+  }
+
+  Object.keys(SETTINGS_SECTION_COLUMNS_).forEach((sectionKey) => {
+    const layout = layouts[sectionKey];
+    if (layout.rowCount < requiredCounts[sectionKey]) {
+      issues.push(`${layout.title}の入力枠`);
+    }
+    let column = 1;
+    SETTINGS_SECTION_COLUMNS_[sectionKey].forEach((definition) => {
+      const acceptedLabels = [definition.label].concat(definition.legacyLabels || []);
+      if (!acceptedLabels.includes(readSettingText_(settingsSheet, layout.headerRow, column))) {
+        issues.push(`${layout.title}の「${definition.label}」列`);
+      }
+      column += definition.span;
+    });
+  });
+
+  if (issues.length) {
+    throw new Error(
+      `次の正式スキーマを認識できません：${issues.slice(0, 10).join('、')}。先に「設定レイアウトを修復」を実行してください。`,
+    );
+  }
+  return layouts;
+}
+
+function resetSettingsLogicalData_(settingsSheet, layouts, initialModel) {
+  const sectionRows = {
+    characters: (initialModel.characters || []).map((item) => [
+      item.referenceName,
+      item.outputCode,
+      item.enabled,
+    ]),
+    body: (initialModel.bodyDefinitions || []).map((item) => [
+      item.displayName,
+      item.characterReference,
+      item.assetSetCode,
+      item.durability,
+      item.underwear,
+      item.wet,
+      item.enabled,
+    ]),
+    head: (initialModel.headDefinitions || []).map((item) => [
+      item.displayName,
+      item.characterReference,
+      item.assetSetCode,
+      item.wet,
+      item.enabled,
+    ]),
+    expressions: (initialModel.expressions || []).map((item) => [
+      item.referenceName,
+      item.outputCode,
+      item.enabled,
+      item.characterReference,
+    ]),
+    blinks: (initialModel.blinks || []).map((item) => [
+      item.referenceName,
+      item.outputNumber,
+      item.appearance,
+      item.enabled,
+    ]),
+    exceptions: [],
+  };
+  const clearTargets = [];
+  const assignments = [];
+  Object.keys(SETTINGS_SECTION_COLUMNS_).forEach((sectionKey) => {
+    const layout = layouts[sectionKey];
+    const initialRows = sectionRows[sectionKey];
+    for (let index = 0; index < layout.rowCount; index += 1) {
+      const row = layout.dataStartRow + index * layout.rowStep;
+      const values = initialRows[index] || [];
+      SETTINGS_SECTION_COLUMNS_[sectionKey].forEach((definition, columnIndex) => {
+        const column = layout.columns[definition.key];
+        const target = `${columnLetter_(column)}${row}`;
+        clearTargets.push(target);
+        const value = values[columnIndex];
+        if (value !== '' && value != null) {
+          assignments.push({ target, value });
+        }
+      });
+    }
+  });
+
+  const control = SETTINGS_LAYOUT_.editTarget;
+  const controlTarget = `${columnLetter_(control.inputColumn)}${control.row}`;
+  clearTargets.push(controlTarget);
+  assignments.push({
+    target: controlTarget,
+    value: initialSettingsEditTarget_(initialModel),
+  });
+
+  const inputRanges = settingsSheet.getRangeList(clearTargets);
+  inputRanges.clearContent();
+  inputRanges.clearDataValidations();
+  applyGroupedSettingsValues_(settingsSheet, assignments);
+
+  settingsSheet.getRange(
+    control.row,
+    1,
+    control.rowSpan,
+    ASSET_PREVIEW.SETTINGS_COLUMNS,
+  ).clearDataValidations();
+  applyCharacterColumnValidations_(settingsSheet);
+  applyExceptionValidations_(settingsSheet);
+  return {
+    clearedLogicalCells: clearTargets.length,
+    assignedLogicalCells: assignments.length,
+  };
+}
+
+function applyGroupedSettingsValues_(settingsSheet, assignments) {
+  const groups = new Map();
+  (assignments || []).forEach((assignment) => {
+    const key = `${typeof assignment.value}:${String(assignment.value)}`;
+    if (!groups.has(key)) {
+      groups.set(key, { value: assignment.value, targets: [] });
+    }
+    groups.get(key).targets.push(assignment.target);
+  });
+  groups.forEach((group) => {
+    settingsSheet.getRangeList(group.targets).setValue(group.value);
+  });
+}
+
+function createSettingsBackup_(spreadsheet, settingsSheet, now) {
+  let backup;
+  try {
+    backup = settingsSheet.copyTo(spreadsheet);
+    const timeZone = typeof Session !== 'undefined' && Session.getScriptTimeZone
+      ? Session.getScriptTimeZone()
+      : 'Asia/Tokyo';
+    const timestamp = Utilities.formatDate(
+      now || new Date(),
+      timeZone || 'Asia/Tokyo',
+      'yyyyMMdd_HHmmss',
+    );
+    const backupName = nextAvailableSheetName_(
+      spreadsheet,
+      `退避_設定_${timestamp}`,
+    );
+    backup.setName(backupName);
+    backup.hideSheet();
+    return backup;
+  } catch (error) {
+    throw new Error(
+      `設定の退避コピーを作成できなかったため、設定は変更していません。${String(error && error.message ? error.message : error)}`,
+    );
+  }
+}
+
+/**
+ * 「設定」の使用中定義から、キャラクター別一覧を再生成する。
+ *
+ * Body: 使用中のBody定義。耐久が 1～3 / 1-3 / 1,2,3 の場合は展開する。
+ * Head: 使用中表情 × 使用中Head定義 × 使用中目パチ対応。
+ */
+function generateCharacterAssetLists() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  let migration;
+  try {
+    migration = migrateLegacySheetsForOfficialUse_(spreadsheet);
+  } catch (error) {
+    SpreadsheetApp.getUi().alert(
+      '正式名への移行を停止しました。',
+      String(error && error.message ? error.message : error),
+      SpreadsheetApp.getUi().ButtonSet.OK,
+    );
+    return;
+  }
+
+  const settingsSheet = migration.settingsSheet;
+  if (!settingsSheet) {
+    SpreadsheetApp.getUi().alert(
+      '「設定」がありません。管理者へ復旧を依頼してください。',
+    );
+    return;
+  }
+
+  try {
+    const result = generateCharacterAssetLists_(spreadsheet, settingsSheet);
+    if (result.sheets.length) spreadsheet.setActiveSheet(result.sheets[0]);
+    SpreadsheetApp.flush();
+    if (!result.sheets.length) {
+      SpreadsheetApp.getUi().alert(
+        '使用中のキャラクターがありません。A「キャラクター」を確認してください。',
+      );
+      return;
+    }
+    spreadsheet.toast(
+      `Body ${result.bodyCount}件 / Head ${result.headCount}件 / `
+        + `個別追加 ${result.directCount}件 / 合計 ${result.assets.length}件を`
+        + `${result.sheets.length}枚へ生成しました。`,
+      'キャラクター別一覧',
+      7,
+    );
+  } catch (error) {
+    SpreadsheetApp.getUi().alert(
+      'キャラクター別一覧を生成できませんでした。',
+      String(error && error.message ? error.message : error),
+      SpreadsheetApp.getUi().ButtonSet.OK,
+    );
+  }
+}
+
+function generateCharacterAssetLists_(spreadsheet, settingsSheet, options) {
+  const settingsPrepared = options && options.settingsPrepared;
+  const preserveExistingSheets = options && options.preserveExistingSheets;
+  if (!settingsPrepared) {
+    ensureExpressionCharacterColumn_(settingsSheet);
+    applySettingsWorkView_(settingsSheet);
+  }
+  const model = readDefinitionModelFromSettings_(settingsSheet);
+  validateActiveCharacterSheetCodes_(model);
+  const assets = expandAssetDefinitions_(model);
+  const grouped = groupAssetsByCharacter_(assets);
+  const targetNames = [];
+  const generatedSheets = [];
+
+  (model.characters || []).forEach((character) => {
+    if (!isEnabled_(character.enabled)) return;
+    const characterCode = String(character.outputCode || '').trim();
+    const characterAssets = grouped.get(characterCode) || [];
+    const sheetName = buildCharacterSheetName_(characterCode);
+    const requiredRows = requiredListRows_(characterAssets.length);
+    const listSheet = preparePreviewSheet_(
+      spreadsheet,
+      sheetName,
+      requiredRows,
+      ASSET_PREVIEW.LIST_TOTAL_COLUMNS,
+    );
+    buildAssetListPreview_(listSheet, characterAssets, characterCode);
+    listSheet.showSheet();
+    targetNames.push(sheetName);
+    generatedSheets.push(listSheet);
+  });
+
+  // すべての対象シートを構築できた後だけ、対象外一覧と旧共通一覧を退避する。
+  let archivedLegacyCommon = null;
+  if (!preserveExistingSheets) {
+    findGeneratedCharacterSheets_(spreadsheet).forEach((sheet) => {
+      if (!targetNames.includes(sheet.getName())) sheet.hideSheet();
+    });
+    archivedLegacyCommon = generatedSheets.length
+      ? archiveLegacyCommonListAfterSuccess_(spreadsheet)
+      : null;
+  }
+
+  const bodyCount = assets.filter((asset) => asset.type === 'Body').length;
+  const headCount = assets.filter((asset) => asset.type === 'Head').length;
+  const directCount = assets.filter((asset) => asset.source === 'direct').length;
+  return {
+    assets,
+    bodyCount,
+    headCount,
+    directCount,
+    sheets: generatedSheets,
+    archivedLegacyCommon,
+  };
+}
+
+function buildAssetListPreview_(sheet, generatedAssets, characterCode) {
+  const C = ASSET_PREVIEW.COLORS;
+  const assets = generatedAssets || [];
+  const columns = LIST_COLUMNS_;
+  const totalColumns = ASSET_PREVIEW.LIST_TOTAL_COLUMNS;
+  const assetCount = assets.length;
+  const requiredRows = requiredListRows_(assetCount);
+
+  ensureSheetSize_(sheet, requiredRows, totalColumns);
+  setGridBase_(sheet, requiredRows, totalColumns);
+  columns.forEach((column, index) => {
+    sheet.setColumnWidth(index + 1, column.span * ASSET_PREVIEW.GRID_WIDTH_PX);
+  });
+  sheet.setTabColor(C.accent);
+  sheet.setFrozenRows(ASSET_PREVIEW.LIST_HEADER_END_ROW);
+
+  // 横方向は固定しない。
+  // タイトル・説明帯が全幅を結合するため、列固定を併用すると
+  // 「固定列と非固定列を結合できない」例外になる。
+
+  mergeAndStyle_(
+    sheet,
+    1,
+    1,
+    2,
+    totalColumns,
+    `キャラクター素材リスト｜${characterCode}`,
+    {
+    background: C.title,
+    fontColor: C.titleInk,
+    fontSize: 16,
+    bold: true,
+    align: 'left',
+    },
+  );
+
+  mergeAndStyle_(
+    sheet,
+    3,
+    1,
+    2,
+    totalColumns,
+    '設定を確認 → 一覧を再生成 → 最終ファイル名をコピーして書き出し',
+    {
+      background: '#E8ECF4',
+      fontColor: C.muted,
+      fontSize: 10,
+      align: 'left',
+    },
+  );
+
+  mergeAndStyle_(
+    sheet,
+    6,
+    1,
+    2,
+    totalColumns,
+    `Body ${assets.filter((asset) => asset.type === 'Body').length}件 / `
+      + `Head ${assets.filter((asset) => asset.type === 'Head').length}件 / `
+      + `個別追加 ${assets.filter((asset) => asset.source === 'direct').length}件 / `
+      + `合計 ${assets.length}件`,
+    {
+      background: '#EEF1F7',
+      fontColor: C.ink,
+      fontSize: 10,
+      bold: true,
+      align: 'center',
+    },
+  );
+
+  let headerColumn = 1;
+  columns.forEach((column) => {
+    mergeAndStyle_(sheet, 9, headerColumn, 2, 1, column.label, {
+      background: C.header,
+      fontColor: C.headerInk,
+      fontSize: 9,
+      bold: true,
+      align: 'center',
+    });
+    headerColumn += 1;
+  });
+
+  assets.forEach((asset, index) => {
+    const row = ASSET_PREVIEW.LIST_FIRST_ASSET_ROW + index;
+    sheet.setRowHeight(row, 36);
+    drawAssetRow_(sheet, row, asset);
+    if (asset.generated) {
+      applyGeneratedAssetFormulas_(sheet, row, asset);
+    }
+  });
+
+  const noteRow = assets.length
+    ? ASSET_PREVIEW.LIST_FIRST_ASSET_ROW + assets.length + 1
+    : ASSET_PREVIEW.LIST_FIRST_ASSET_ROW;
+  mergeAndStyle_(
+    sheet,
+    noteRow,
+    1,
+    3,
+    totalColumns,
+    assets.length
+      ? '使用項目や件数を変更した場合は、メニューから一覧を再生成してください。名称・出力コードは生成済み行へ参照反映されます。'
+      : '使用中のBody／Head定義がありません。設定を追加して一覧を再生成してください。',
+    {
+      background: '#F0F2F6',
+      fontColor: C.muted,
+      fontSize: 9,
+      align: 'left',
+    },
+  );
+}
+
+function drawAssetRow_(sheet, row, asset) {
+  const C = ASSET_PREVIEW.COLORS;
+  const isBody = asset.type === 'Body';
+  const isHead = asset.type === 'Head';
+  const isDirect = asset.source === 'direct';
+  const base = isBody ? C.body : isHead ? C.head : C.warning;
+  let columnIndex = 1;
+
+  LIST_COLUMNS_.forEach((column) => {
+    let background = base;
+    let fontColor = C.ink;
+    let bold = false;
+    let value = asset[column.key] == null ? '' : asset[column.key];
+
+    if (column.key === 'finalName') {
+      background = C.success;
+      fontColor = C.ink;
+      bold = true;
+    } else if (isDirect && column.key !== 'type') {
+      background = '#E8EBF0';
+      fontColor = '#667085';
+    } else if (
+      (isBody && ['expression', 'blink'].includes(column.key))
+      || (isHead && ['durability', 'underwear'].includes(column.key))
+    ) {
+      background = '#E8EBF0';
+      fontColor = '#98A2B3';
+    }
+
+    styleListCell_(
+      sheet,
+      row,
+      columnIndex,
+      value,
+      {
+        background,
+        fontColor,
+        fontSize: column.key === 'finalName' ? 9 : 10,
+        bold,
+        align: column.align,
+      },
+    );
+    columnIndex += 1;
+  });
+}
+
+function requiredListRows_(assetCount) {
+  return Math.max(
+    20,
+    ASSET_PREVIEW.LIST_FIRST_ASSET_ROW
+      + assetCount
+      + 5,
+  );
+}
+
+function groupAssetsByCharacter_(assets) {
+  const grouped = new Map();
+  (assets || []).forEach((asset) => {
+    if (!grouped.has(asset.character)) grouped.set(asset.character, []);
+    grouped.get(asset.character).push(asset);
+  });
+  return grouped;
+}
+
+function buildCharacterSheetName_(characterCode) {
+  return `${ASSET_PREVIEW.CHARACTER_LIST_PREFIX}${characterCode}`;
+}
+
+function isGeneratedCharacterSheetName_(sheetName) {
+  if (sheetName === ASSET_PREVIEW.LEGACY_COMMON_LIST_SHEET) return false;
+  if (sheetName.endsWith(ASSET_PREVIEW.LEGACY_CHARACTER_LIST_SUFFIX)) return false;
+  return sheetName.startsWith(ASSET_PREVIEW.CHARACTER_LIST_PREFIX)
+    && sheetName.length > ASSET_PREVIEW.CHARACTER_LIST_PREFIX.length;
+}
+
+function findGeneratedCharacterSheets_(spreadsheet) {
+  return spreadsheet.getSheets().filter(
+    (sheet) => isGeneratedCharacterSheetName_(sheet.getName()),
+  );
+}
+
+function isLegacyCharacterSheetName_(sheetName) {
+  if (sheetName === ASSET_PREVIEW.LEGACY_COMMON_LIST_SHEET) return false;
+  return sheetName.startsWith(ASSET_PREVIEW.LEGACY_CHARACTER_LIST_PREFIX)
+    && sheetName.endsWith(ASSET_PREVIEW.LEGACY_CHARACTER_LIST_SUFFIX)
+    && sheetName.length
+      > ASSET_PREVIEW.LEGACY_CHARACTER_LIST_PREFIX.length
+        + ASSET_PREVIEW.LEGACY_CHARACTER_LIST_SUFFIX.length;
+}
+
+function findLegacyCharacterSheets_(spreadsheet) {
+  return spreadsheet.getSheets().filter(
+    (sheet) => isLegacyCharacterSheetName_(sheet.getName()),
+  );
+}
+
+function legacyCharacterCodeFromSheetName_(sheetName) {
+  return sheetName.slice(
+    ASSET_PREVIEW.LEGACY_CHARACTER_LIST_PREFIX.length,
+    sheetName.length - ASSET_PREVIEW.LEGACY_CHARACTER_LIST_SUFFIX.length,
+  );
+}
+
+/**
+ * 通常再生成の開始時だけ呼ぶ正式名移行。
+ * 設定の両名併存時は、どのシートにも触れる前に停止する。
+ */
+function migrateLegacySheetsForOfficialUse_(spreadsheet) {
+  const formalSettings = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  const legacySettings = spreadsheet.getSheetByName(ASSET_PREVIEW.LEGACY_SETTINGS_SHEET);
+  if (formalSettings && legacySettings) {
+    throw new Error(
+      '「設定」と「設定_案」が両方存在します。どちらを正本とするか確認し、片方を手動で退避してから再実行してください。',
+    );
+  }
+
+  const migrations = [];
+  let settingsSheet = formalSettings;
+  if (!settingsSheet && legacySettings) {
+    const fromName = legacySettings.getName();
+    legacySettings.setName(ASSET_PREVIEW.SETTINGS_SHEET);
+    settingsSheet = legacySettings;
+    migrations.push({ from: fromName, to: ASSET_PREVIEW.SETTINGS_SHEET, action: 'rename' });
+  }
+  if (!settingsSheet) return { settingsSheet: null, migrations };
+
+  findLegacyCharacterSheets_(spreadsheet).forEach((legacySheet) => {
+    const fromName = legacySheet.getName();
+    const characterCode = legacyCharacterCodeFromSheetName_(fromName);
+    const formalName = buildCharacterSheetName_(characterCode);
+    const formalSheet = spreadsheet.getSheetByName(formalName);
+    if (formalSheet) {
+      const archivedName = nextAvailableSheetName_(
+        spreadsheet,
+        `${ASSET_PREVIEW.DUPLICATE_SHEET_PREFIX}${fromName}`,
+      );
+      legacySheet.setName(archivedName);
+      legacySheet.hideSheet();
+      migrations.push({ from: fromName, to: archivedName, action: 'archive-duplicate' });
+    } else {
+      legacySheet.setName(formalName);
+      migrations.push({ from: fromName, to: formalName, action: 'rename' });
+    }
+  });
+
+  return { settingsSheet, migrations };
+}
+
+function nextAvailableSheetName_(spreadsheet, baseName) {
+  const maxLength = 100;
+  const normalizedBase = String(baseName || '').slice(0, maxLength);
+  if (!spreadsheet.getSheetByName(normalizedBase)) return normalizedBase;
+  for (let index = 2; index <= 9999; index += 1) {
+    const suffix = `_${index}`;
+    const candidate = `${normalizedBase.slice(0, maxLength - suffix.length)}${suffix}`;
+    if (!spreadsheet.getSheetByName(candidate)) return candidate;
+  }
+  throw new Error(`退避用の未使用シート名を作成できません：${baseName}`);
+}
+
+function archiveLegacyCommonListAfterSuccess_(spreadsheet) {
+  const legacySheet = spreadsheet.getSheetByName(ASSET_PREVIEW.LEGACY_COMMON_LIST_SHEET);
+  let archived = null;
+  if (legacySheet) {
+    const archivedName = nextAvailableSheetName_(
+      spreadsheet,
+      ASSET_PREVIEW.ARCHIVED_COMMON_LIST_BASE,
+    );
+    legacySheet.setName(archivedName);
+    archived = { sheet: legacySheet, name: archivedName };
+  }
+
+  const archivedNamePattern = new RegExp(
+    `^${ASSET_PREVIEW.ARCHIVED_COMMON_LIST_BASE}(?:_\\d+)?$`,
+  );
+  spreadsheet.getSheets().forEach((sheet) => {
+    if (archivedNamePattern.test(sheet.getName())) sheet.hideSheet();
+  });
+  return archived;
+}
+
+function validateActiveCharacterSheetCodes_(model) {
+  const usedCodes = new Map();
+  (model.characters || []).forEach((character) => {
+    if (!isEnabled_(character.enabled)) return;
+    const code = String(character.outputCode || '').trim();
+    if (!isSafeCharacterSheetCode_(code)) {
+      throw new Error(
+        `使用中キャラクター「${character.referenceName || '名称未設定'}」の出力コードから安全なシート名を作れません。簡易診断で確認してください。`,
+      );
+    }
+    if (usedCodes.has(code)) {
+      throw new Error(
+        `使用中キャラクター「${character.referenceName || '名称未設定'}」の出力コード「${code}」が重複しています。`,
+      );
+    }
+    usedCodes.set(code, character.referenceName);
+  });
+}
+
+function isSafeCharacterSheetCode_(characterCode) {
+  const code = String(characterCode || '').trim();
+  if (!code || /[\\/:?*\[\]\r\n]/.test(code)) return false;
+  if (code.startsWith("'") || code.endsWith("'")) return false;
+  return buildCharacterSheetName_(code).length <= 100;
+}
+
+/**
+ * 設定を読み取るだけの簡易診断。シートへの書き込みは行わない。
+ */
+function showNamingDiagnostics() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const settingsSheet = spreadsheet.getSheetByName(ASSET_PREVIEW.SETTINGS_SHEET);
+  if (!settingsSheet) {
+    SpreadsheetApp.getUi().alert(
+      '「設定」がないため診断できません。旧名から移行する場合は、先に「キャラクター別一覧を再生成」を実行してください。',
+    );
+    return;
+  }
+  const diagnostics = runNamingDiagnostics_(
+    readDefinitionModelFromSettings_(settingsSheet),
+    { selectedCharacterCode: selectedSettingsCharacter_(settingsSheet) },
+  );
+  SpreadsheetApp.getUi().alert(formatNamingDiagnostics_(diagnostics));
+}
+
+function runNamingDiagnostics_(model, options) {
+  const issues = [];
+  let blankCount = 0;
+  let mixedCount = 0;
+  const activeCharacterByReference = new Map();
+  const activeCharacterByCode = new Map();
+  const registeredCodes = new Set(registeredCharacterCodes_(model));
+  const selectedCharacterCode = options && options.selectedCharacterCode
+    ? String(options.selectedCharacterCode).trim()
+    : '';
+
+  if (
+    selectedCharacterCode
+    && selectedCharacterCode !== SETTINGS_LAYOUT_.editTarget.allValue
+    && !registeredCodes.has(selectedCharacterCode)
+  ) {
+    issues.push(`編集対象キャラクターが登録済みコードではありません：${selectedCharacterCode}`);
+  }
+
+  (model.characters || []).forEach((character) => {
+    if (!isEnabled_(character.enabled)) return;
+    const label = character.referenceName || '名称未設定';
+    if (!String(character.outputCode || '').trim()) {
+      blankCount += 1;
+      issues.push(`キャラクター「${label}」の出力コードが空欄`);
+    } else if (!isSafeCharacterSheetCode_(character.outputCode)) {
+      issues.push(`キャラクター「${label}」から安全なシート名を作成不可`);
+    }
+    if (character.referenceName && character.outputCode) {
+      activeCharacterByReference.set(character.referenceName, character);
+      if (activeCharacterByCode.has(character.outputCode)) {
+        issues.push(`使用中キャラクターの出力コードが重複：${character.outputCode}`);
+      } else {
+        activeCharacterByCode.set(character.outputCode, character);
+      }
+    }
+  });
+
+  (model.bodyDefinitions || []).forEach((definition) => {
+    if (
+      isMeaningfulBodyDefinition_(definition)
+      && definition.characterReference
+      && !registeredCodes.has(definition.characterReference)
+    ) {
+      mixedCount += 1;
+      issues.push(`Body「${definition.displayName || '名称未設定'}」のキャラクターコードが登録外`);
+    }
+    if (!isEnabled_(definition.enabled)) return;
+    const character = findCharacterByExactToken_(model, definition.characterReference);
+    if (!character || !isEnabled_(character.enabled)) {
+      mixedCount += 1;
+      issues.push(
+        `Body「${definition.displayName || '名称未設定'}」のキャラクター設定が使用中一覧と不一致`,
+      );
+    }
+    if (!String(definition.assetSetCode || '').trim()) {
+      blankCount += 1;
+      issues.push(`Body「${definition.displayName || '名称未設定'}」の衣装コードが空欄`);
+    }
+  });
+
+  (model.headDefinitions || []).forEach((definition) => {
+    if (
+      isMeaningfulHeadDefinition_(definition)
+      && definition.characterReference
+      && !registeredCodes.has(definition.characterReference)
+    ) {
+      mixedCount += 1;
+      issues.push(`Head「${definition.displayName || '名称未設定'}」のキャラクターコードが登録外`);
+    }
+    if (!isEnabled_(definition.enabled)) return;
+    const character = findCharacterByExactToken_(model, definition.characterReference);
+    if (!character || !isEnabled_(character.enabled)) {
+      mixedCount += 1;
+      issues.push(
+        `Head「${definition.displayName || '名称未設定'}」のキャラクター設定が使用中一覧と不一致`,
+      );
+    }
+    if (!String(definition.assetSetCode || '').trim()) {
+      blankCount += 1;
+      issues.push(`Head「${definition.displayName || '名称未設定'}」のHeadセットコードが空欄`);
+    }
+  });
+
+  (model.expressions || []).forEach((expression) => {
+    const expressionCharacter = effectiveExpressionCharacterReference_(expression);
+    if (
+      isMeaningfulExpressionDefinition_(expression)
+      && expressionCharacter
+      && !registeredCodes.has(expressionCharacter)
+    ) {
+      mixedCount += 1;
+      issues.push(`表情「${expression.referenceName || '名称未設定'}」のキャラクターコードが登録外`);
+    }
+    if (!isEnabled_(expression.enabled)) return;
+    const character = findCharacterByExactToken_(model, expressionCharacter);
+    if (!character || !isEnabled_(character.enabled)) {
+      mixedCount += 1;
+      issues.push(
+        `表情「${expression.referenceName || '名称未設定'}」のキャラクター設定が使用中一覧と不一致`,
+      );
+    }
+    if (!String(expression.outputCode || '').trim()) {
+      blankCount += 1;
+      issues.push(`表情「${expression.referenceName || '名称未設定'}」の出力コードが空欄`);
+    }
+  });
+
+  (model.blinks || []).forEach((blink) => {
+    if (!isEnabled_(blink.enabled)) return;
+    if (!String(blink.outputNumber || '').trim()) {
+      blankCount += 1;
+      issues.push(`目パチ「${blink.referenceName || '名称未設定'}」の出力番号が空欄`);
+    }
+  });
+
+  const baseAssets = expandAssetDefinitionsBase_(model);
+  const baseAssetNames = new Set(baseAssets.map((asset) => asset.finalName));
+  const directAssetsBeforeExclusion = enabledDirectAddedAssets_(model);
+  const candidateAssets = baseAssets.concat(directAssetsBeforeExclusion);
+  const candidateAssetNames = new Set(candidateAssets.map((asset) => asset.finalName));
+  const activeExclusionTargets = new Map();
+  const activeDirectTargets = new Map();
+  (model.exceptions || []).forEach((exception) => {
+    if (!isEnabled_(exception.enabled)) return;
+    const operation = normalizeExceptionOperation_(exception.operation);
+    const target = String(exception.target || '').trim();
+    if (!operation) {
+      issues.push(`個別対応の処理が未対応：${exception.operation || '空欄'}`);
+      return;
+    }
+    if (!target) {
+      blankCount += 1;
+      issues.push(
+        operation === '直接追加'
+          ? '直接追加の最終ファイル名が空欄'
+          : '個別除外の対象ファイル名が空欄',
+      );
+      return;
+    }
+
+    if (operation === '除外') {
+      const count = (activeExclusionTargets.get(target) || 0) + 1;
+      activeExclusionTargets.set(target, count);
+      if (count > 1) issues.push(`個別除外が重複：${target}`);
+      if (!candidateAssetNames.has(target)) {
+        issues.push(`個別除外の対象が現在の定義から生成されません：${target}`);
+      }
+      return;
+    }
+
+    const directCount = (activeDirectTargets.get(target) || 0) + 1;
+    activeDirectTargets.set(target, directCount);
+    if (directCount > 1) issues.push(`直接追加が重複：${target}`);
+    const fileNameIssue = pngFileNameIssue_(target);
+    if (fileNameIssue) issues.push(fileNameIssue);
+    const characterToken = String(exception.replacement || '').trim();
+    if (!characterToken) {
+      blankCount += 1;
+      issues.push(`直接追加「${target}」の対象キャラクターが空欄`);
+      return;
+    }
+    const character = findCharacterByExactToken_(model, characterToken);
+    if (!character) {
+      mixedCount += 1;
+      issues.push(`直接追加「${target}」の対象キャラクターが登録外：${characterToken}`);
+      return;
+    }
+    if (!isEnabled_(character.enabled)) {
+      mixedCount += 1;
+      issues.push(`直接追加「${target}」の対象キャラクターが使用中ではありません：${character.outputCode}`);
+    }
+    const characterIssue = directFileCharacterIssue_(target, character.outputCode);
+    if (characterIssue) {
+      mixedCount += 1;
+      issues.push(characterIssue);
+    }
+    if (baseAssetNames.has(target)) {
+      issues.push(`直接追加が組み合わせ定義の生成名と重複：${target}`);
+    }
+  });
+  activeDirectTargets.forEach((count, target) => {
+    if (activeExclusionTargets.has(target)) {
+      issues.push(`直接追加と個別除外が矛盾：${target}`);
+    }
+  });
+
+  const assets = applyAssetExceptionRules_(candidateAssets, model.exceptions || []);
+  baseAssets.forEach((asset) => {
+    const fileNameIssue = pngFileNameIssue_(asset.finalName);
+    if (fileNameIssue) issues.push(fileNameIssue);
+    const expectedPrefix = asset.type === 'Body'
+      ? `ADVBody_${asset.character}_`
+      : `ADVHead_${asset.character}_`;
+    if (!asset.finalName.startsWith(expectedPrefix)) {
+      mixedCount += 1;
+      issues.push(`キャラクター間のファイル名混入：${asset.finalName}`);
+    }
+  });
+  const names = new Map();
+  assets.forEach((asset) => {
+    const duplicateKey = `${asset.character}\u0000${asset.finalName}`;
+    if (!names.has(duplicateKey)) names.set(duplicateKey, []);
+    names.get(duplicateKey).push(asset);
+  });
+
+  const duplicateNames = [];
+  names.forEach((sameNameAssets) => {
+    if (sameNameAssets.length > 1) {
+      const fileName = sameNameAssets[0].finalName;
+      duplicateNames.push(fileName);
+      issues.push(
+        `${sameNameAssets[0].character}内で最終ファイル名が重複（${sameNameAssets.length}件）：${fileName}`,
+      );
+    }
+  });
+
+  const characterCounts = [];
+  (model.characters || []).forEach((character) => {
+    if (!isEnabled_(character.enabled)) return;
+    const code = String(character.outputCode || '').trim();
+    const label = code || character.referenceName || '名称未設定';
+    const characterAssets = code
+      ? assets.filter((asset) => asset.character === code)
+      : [];
+    const bodyCount = characterAssets.filter((asset) => asset.type === 'Body').length;
+    const headCount = characterAssets.filter((asset) => asset.type === 'Head').length;
+    const directCount = characterAssets.filter((asset) => asset.source === 'direct').length;
+    characterCounts.push({
+      character: label,
+      bodyCount,
+      headCount,
+      directCount,
+      totalCount: characterAssets.length,
+    });
+    if (!characterAssets.length) {
+      issues.push(`使用中キャラクター「${label}」のBody／Head定義が0件`);
+    } else if (!bodyCount) {
+      issues.push(`使用中キャラクター「${label}」のBodyが0件`);
+    } else if (!headCount) {
+      issues.push(`使用中キャラクター「${label}」のHeadが0件`);
+    }
+  });
+
+  const bodyCount = assets.filter((asset) => asset.type === 'Body').length;
+  const headCount = assets.filter((asset) => asset.type === 'Head').length;
+  const directCount = assets.filter((asset) => asset.source === 'direct').length;
+  return {
+    ok: issues.length === 0,
+    issues,
+    assets,
+    characterCounts,
+    bodyCount,
+    headCount,
+    directCount,
+    totalCount: assets.length,
+    excludedCount: candidateAssets.length - assets.length,
+    activeExclusionRuleCount: enabledAssetExclusions_(model.exceptions || []).length,
+    activeDirectRuleCount: (model.exceptions || []).filter((exception) => (
+      isEnabled_(exception.enabled)
+      && normalizeExceptionOperation_(exception.operation) === '直接追加'
+    )).length,
+    duplicateCount: duplicateNames.length,
+    blankCount,
+    mixedCount,
+  };
+}
+
+function formatNamingDiagnostics_(diagnostics) {
+  const lines = [
+    diagnostics.ok ? '命名診断：問題なし' : `命名診断：問題あり（${diagnostics.issues.length}件）`,
+  ];
+  diagnostics.characterCounts.forEach((count) => {
+    lines.push(
+      `${count.character} Body ${count.bodyCount}件 / Head ${count.headCount}件 / `
+        + `個別追加 ${count.directCount || 0}件 / 合計${count.totalCount}件`,
+    );
+  });
+  lines.push(
+    `全体 ${diagnostics.totalCount}件 / 個別追加${diagnostics.directCount || 0}件 / `
+      + `除外${diagnostics.excludedCount}件 / 重複${diagnostics.duplicateCount}件 / `
+      + `空欄${diagnostics.blankCount}件 / 混入${diagnostics.mixedCount}件`,
+  );
+  if (!diagnostics.ok) {
+    diagnostics.issues.slice(0, 10).forEach((issue) => lines.push(`・${issue}`));
+    if (diagnostics.issues.length > 10) {
+      lines.push(`・ほか${diagnostics.issues.length - 10}件`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function buildAssetsFromSettings_(settingsSheet) {
+  return expandAssetDefinitions_(readDefinitionModelFromSettings_(settingsSheet));
+}
+
+function resolveSettingsLayouts_(settingsSheet) {
+  const orderedKeys = ['characters', 'body', 'head', 'expressions', 'blinks', 'exceptions'];
+  const titleRows = {};
+  const maxRows = settingsSheet.getMaxRows();
+  const firstColumnValues = settingsSheet
+    .getRange(1, 1, maxRows, 1)
+    .getDisplayValues();
+
+  for (let row = 1; row <= maxRows; row += 1) {
+    const value = String(firstColumnValues[row - 1][0] || '').trim();
+    orderedKeys.forEach((key) => {
+      const layout = SETTINGS_LAYOUT_[key];
+      const acceptedTitles = [layout.title].concat(layout.legacyTitles || []);
+      if (!titleRows[key] && acceptedTitles.includes(value)) {
+        titleRows[key] = row;
+      }
+    });
+  }
+
+  const missing = orderedKeys.filter((key) => !titleRows[key]);
+  if (missing.length) {
+    throw new Error(
+      `設定セクションを認識できません：${missing.map((key) => SETTINGS_LAYOUT_[key].title).join('、')}`,
+    );
+  }
+
+  const layouts = {};
+  orderedKeys.forEach((key, index) => {
+    const base = SETTINGS_LAYOUT_[key];
+    const titleRow = titleRows[key];
+    const dataStartRow = titleRow + 4;
+    const nextTitleRow = index + 1 < orderedKeys.length
+      ? titleRows[orderedKeys[index + 1]]
+      : maxRows + 1;
+    const dataEndExclusive = key === 'exceptions'
+      ? maxRows + 1
+      : nextTitleRow - 2;
+    const rowCount = Math.max(
+      0,
+      Math.floor((dataEndExclusive - dataStartRow) / base.rowStep),
+    );
+    layouts[key] = Object.assign({}, base, {
+      titleRow,
+      headerRow: titleRow + 2,
+      dataStartRow,
+      nextTitleRow,
+      rowCount,
+    });
+  });
+  return layouts;
+}
+
+function effectiveExpressionCharacterReference_(expression) {
+  const explicit = String(expression.characterReference || '').trim();
+  // 旧版D「表情」は全キャラクター共通だったが、実運用データはAi用だった。
+  // 空欄をAiとして読むことで既存23件を維持し、複製分は明示的なキャラ名で分離する。
+  return explicit || 'Ai';
+}
+
+function readSettingsSectionMatrix_(settingsSheet, layout) {
+  if (!layout.rowCount) return [];
+  return settingsSheet
+    .getRange(
+      layout.dataStartRow,
+      1,
+      layout.rowCount * layout.rowStep,
+      ASSET_PREVIEW.SETTINGS_COLUMNS,
+    )
+    .getValues();
+}
+
+function sectionMatrixValue_(matrix, index, layout, column) {
+  const matrixRow = index * layout.rowStep;
+  return matrix[matrixRow] ? matrix[matrixRow][column - 1] : '';
+}
+
+function sectionMatrixText_(matrix, index, layout, column) {
+  return String(sectionMatrixValue_(matrix, index, layout, column) || '').trim();
+}
+
+function readDefinitionModelFromSettings_(settingsSheet) {
+  const layouts = resolveSettingsLayouts_(settingsSheet);
+  const matrices = {
+    characters: readSettingsSectionMatrix_(settingsSheet, layouts.characters),
+    body: readSettingsSectionMatrix_(settingsSheet, layouts.body),
+    head: readSettingsSectionMatrix_(settingsSheet, layouts.head),
+    expressions: readSettingsSectionMatrix_(settingsSheet, layouts.expressions),
+    blinks: readSettingsSectionMatrix_(settingsSheet, layouts.blinks),
+  };
+  const characters = [];
+  const bodyDefinitions = [];
+  const headDefinitions = [];
+  const expressions = [];
+  const blinks = [];
+  const exceptions = [];
+
+  for (let index = 0; index < layouts.characters.rowCount; index += 1) {
+    const row = layouts.characters.dataStartRow + index * layouts.characters.rowStep;
+    characters.push({
+      row,
+      referenceName: sectionMatrixText_(matrices.characters, index, layouts.characters, layouts.characters.columns.referenceName),
+      outputCode: sectionMatrixText_(matrices.characters, index, layouts.characters, layouts.characters.columns.outputCode),
+      enabled: sectionMatrixValue_(matrices.characters, index, layouts.characters, layouts.characters.columns.enabled),
+      refs: {
+        referenceName: settingRef_(settingsSheet, row, layouts.characters.columns.referenceName),
+        outputCode: settingRef_(settingsSheet, row, layouts.characters.columns.outputCode),
+      },
+    });
+  }
+
+  for (let index = 0; index < layouts.body.rowCount; index += 1) {
+    const row = layouts.body.dataStartRow + index * layouts.body.rowStep;
+    bodyDefinitions.push({
+      row,
+      displayName: sectionMatrixText_(matrices.body, index, layouts.body, layouts.body.columns.displayName),
+      characterReference: sectionMatrixText_(matrices.body, index, layouts.body, layouts.body.columns.character),
+      assetSetCode: sectionMatrixText_(matrices.body, index, layouts.body, layouts.body.columns.code),
+      durability: sectionMatrixValue_(matrices.body, index, layouts.body, layouts.body.columns.durability),
+      underwear: sectionMatrixValue_(matrices.body, index, layouts.body, layouts.body.columns.underwear),
+      wet: sectionMatrixValue_(matrices.body, index, layouts.body, layouts.body.columns.wet),
+      enabled: sectionMatrixValue_(matrices.body, index, layouts.body, layouts.body.columns.enabled),
+      refs: {
+        assetSet: settingRef_(settingsSheet, row, layouts.body.columns.code),
+        underwear: settingRef_(settingsSheet, row, layouts.body.columns.underwear),
+        wet: settingRef_(settingsSheet, row, layouts.body.columns.wet),
+      },
+    });
+  }
+
+  for (let index = 0; index < layouts.head.rowCount; index += 1) {
+    const row = layouts.head.dataStartRow + index * layouts.head.rowStep;
+    headDefinitions.push({
+      row,
+      displayName: sectionMatrixText_(matrices.head, index, layouts.head, layouts.head.columns.displayName),
+      characterReference: sectionMatrixText_(matrices.head, index, layouts.head, layouts.head.columns.character),
+      assetSetCode: sectionMatrixText_(matrices.head, index, layouts.head, layouts.head.columns.code),
+      wet: sectionMatrixValue_(matrices.head, index, layouts.head, layouts.head.columns.wet),
+      enabled: sectionMatrixValue_(matrices.head, index, layouts.head, layouts.head.columns.enabled),
+      refs: {
+        assetSet: settingRef_(settingsSheet, row, layouts.head.columns.code),
+        wet: settingRef_(settingsSheet, row, layouts.head.columns.wet),
+      },
+    });
+  }
+
+  for (let index = 0; index < layouts.expressions.rowCount; index += 1) {
+    const row = layouts.expressions.dataStartRow + index * layouts.expressions.rowStep;
+    expressions.push({
+      row,
+      referenceName: sectionMatrixText_(matrices.expressions, index, layouts.expressions, layouts.expressions.columns.referenceName),
+      outputCode: sectionMatrixText_(matrices.expressions, index, layouts.expressions, layouts.expressions.columns.outputCode),
+      enabled: sectionMatrixValue_(matrices.expressions, index, layouts.expressions, layouts.expressions.columns.enabled),
+      characterReference: sectionMatrixText_(
+        matrices.expressions,
+        index,
+        layouts.expressions,
+        layouts.expressions.columns.character,
+      ),
+      refs: {
+        outputCode: settingRef_(settingsSheet, row, layouts.expressions.columns.outputCode),
+      },
+    });
+  }
+
+  for (let index = 0; index < layouts.blinks.rowCount; index += 1) {
+    const row = layouts.blinks.dataStartRow + index * layouts.blinks.rowStep;
+    blinks.push({
+      row,
+      referenceName: sectionMatrixText_(matrices.blinks, index, layouts.blinks, layouts.blinks.columns.referenceName),
+      outputNumber: sectionMatrixText_(matrices.blinks, index, layouts.blinks, layouts.blinks.columns.outputNumber),
+      appearance: sectionMatrixText_(matrices.blinks, index, layouts.blinks, layouts.blinks.columns.appearance),
+      enabled: sectionMatrixValue_(matrices.blinks, index, layouts.blinks, layouts.blinks.columns.enabled),
+      refs: {
+        outputNumber: settingRef_(settingsSheet, row, layouts.blinks.columns.outputNumber),
+      },
+    });
+  }
+
+  const exceptionMatrix = readSettingsSectionMatrix_(settingsSheet, layouts.exceptions);
+  for (let index = 0; index < layouts.exceptions.rowCount; index += 1) {
+    const row = layouts.exceptions.dataStartRow + index * layouts.exceptions.rowStep;
+    exceptions.push({
+      row,
+      operation: sectionMatrixText_(exceptionMatrix, index, layouts.exceptions, layouts.exceptions.columns.operation),
+      target: sectionMatrixText_(exceptionMatrix, index, layouts.exceptions, layouts.exceptions.columns.target),
+      replacement: sectionMatrixText_(exceptionMatrix, index, layouts.exceptions, layouts.exceptions.columns.replacement),
+      enabled: sectionMatrixValue_(exceptionMatrix, index, layouts.exceptions, layouts.exceptions.columns.enabled),
+    });
+  }
+
+  return { characters, bodyDefinitions, headDefinitions, expressions, blinks, exceptions };
+}
+
+/**
+ * シート描画から分離した純粋な展開処理。
+ * ローカル検証では、この関数へ同じ定義モデルを渡して命名結果を照合する。
+ */
+function expandAssetDefinitions_(model) {
+  const generatedAssets = expandAssetDefinitionsBase_(model);
+  const directAssets = enabledDirectAddedAssets_(model);
+  return applyAssetExceptionRules_(
+    generatedAssets.concat(directAssets),
+    model.exceptions || [],
+  );
+}
+
+function expandAssetDefinitionsBase_(model) {
+  const characterByReference = new Map();
+  (model.characters || []).forEach((character) => {
+    if (
+      character.referenceName
+      && character.outputCode
+      && isEnabled_(character.enabled)
+    ) {
+      characterByReference.set(character.referenceName, character);
+      characterByReference.set(character.outputCode, character);
+    }
+  });
+
+  const assets = [];
+  (model.bodyDefinitions || []).forEach((definition) => {
+    const character = characterByReference.get(definition.characterReference);
+    if (
+      !character
+      || !definition.assetSetCode
+      || !isEnabled_(definition.enabled)
+    ) return;
+
+    const underwear = normalizeBinaryOption_(definition.underwear);
+    const wet = normalizeBinaryOption_(definition.wet);
+    parseDurabilityValues_(definition.durability).forEach((durability) => {
+      const asset = {
+        generated: true,
+        type: 'Body',
+        character: character.outputCode,
+        assetSet: definition.assetSetCode,
+        durability: durability || '—',
+        expression: '—',
+        blink: '—',
+        underwear,
+        wet,
+        refs: {
+          character: character.refs ? character.refs.outputCode : '',
+          assetSet: definition.refs ? definition.refs.assetSet : '',
+          underwear: definition.refs ? definition.refs.underwear : '',
+          wet: definition.refs ? definition.refs.wet : '',
+        },
+      };
+      asset.finalName = buildFinalFileName_(asset);
+      assets.push(asset);
+    });
+  });
+
+  const enabledExpressions = (model.expressions || []).filter(
+    (expression) => expression.outputCode && isEnabled_(expression.enabled),
+  );
+  const enabledBlinks = (model.blinks || []).filter(
+    (blink) => blink.referenceName && blink.outputNumber && isEnabled_(blink.enabled),
+  );
+
+  enabledExpressions.forEach((expression) => {
+    (model.headDefinitions || []).forEach((definition) => {
+      const character = characterByReference.get(definition.characterReference);
+      if (
+        !character
+        || !definition.assetSetCode
+        || !isEnabled_(definition.enabled)
+        || characterByReference.get(effectiveExpressionCharacterReference_(expression))
+          !== character
+      ) return;
+
+      const wet = normalizeBinaryOption_(definition.wet);
+      enabledBlinks.forEach((blink) => {
+        const asset = {
+          generated: true,
+          type: 'Head',
+          character: character.outputCode,
+          assetSet: definition.assetSetCode,
+          durability: '—',
+          expression: expression.outputCode,
+          blink: String(blink.outputNumber),
+          underwear: '—',
+          wet,
+          refs: {
+            character: character.refs ? character.refs.outputCode : '',
+            assetSet: definition.refs ? definition.refs.assetSet : '',
+            expression: expression.refs ? expression.refs.outputCode : '',
+            blink: blink.refs ? blink.refs.outputNumber : '',
+            wet: definition.refs ? definition.refs.wet : '',
+          },
+        };
+        asset.finalName = buildFinalFileName_(asset);
+        assets.push(asset);
+      });
+    });
+  });
+
+  return assets;
+}
+
+function normalizeExceptionOperation_(operation) {
+  const value = String(operation || '').normalize('NFKC').trim().toLowerCase();
+  if (value === '除外' || value === 'exclude') return '除外';
+  if (value === '直接追加' || value === 'direct' || value === 'add') return '直接追加';
+  return '';
+}
+
+function enabledAssetExclusions_(exceptions) {
+  return (exceptions || [])
+    .filter((exception) => (
+      isEnabled_(exception.enabled)
+      && normalizeExceptionOperation_(exception.operation) === '除外'
+      && String(exception.target || '').trim()
+    ))
+    .map((exception) => String(exception.target || '').trim());
+}
+
+function enabledDirectAddedAssets_(model) {
+  return (model.exceptions || [])
+    .filter((exception) => (
+      isEnabled_(exception.enabled)
+      && normalizeExceptionOperation_(exception.operation) === '直接追加'
+      && String(exception.target || '').trim()
+      && String(exception.replacement || '').trim()
+    ))
+    .map((exception) => {
+      const character = findCharacterByExactToken_(model, exception.replacement);
+      if (!character || !isEnabled_(character.enabled) || !character.outputCode) return null;
+      return {
+        generated: false,
+        source: 'direct',
+        direct: true,
+        type: '個別追加',
+        character: character.outputCode,
+        assetSet: '—',
+        durability: '—',
+        expression: '—',
+        blink: '—',
+        underwear: '—',
+        wet: '—',
+        finalName: String(exception.target || '').trim(),
+        refs: {},
+      };
+    })
+    .filter(Boolean);
+}
+
+function applyAssetExceptionRules_(assets, exceptions) {
+  const excludedNames = new Set(enabledAssetExclusions_(exceptions));
+  if (!excludedNames.size) return assets.slice();
+  return assets.filter((asset) => !excludedNames.has(asset.finalName));
+}
+
+function buildFinalFileName_(asset) {
+  if (asset.type === 'Body') {
+    const parts = ['ADVBody', asset.character, asset.assetSet];
+    if (asset.durability && asset.durability !== '—') parts.push(String(asset.durability));
+    if (asset.underwear === 'あり') parts.push('UnderWear');
+    if (asset.wet === 'あり') parts.push('Wet');
+    return `${parts.join('_')}.png`;
+  }
+
+  const parts = [
+    'ADVHead',
+    asset.character,
+    asset.assetSet,
+    asset.expression,
+    String(asset.blink),
+  ];
+  if (asset.wet === 'あり') parts.push('Wet');
+  return `${parts.join('_')}.png`;
+}
+
+function applyGeneratedAssetFormulas_(sheet, row, asset) {
+  const starts = listColumnStarts_();
+  const refs = asset.refs || {};
+
+  setFormulaFromRef_(sheet, row, starts.character, refs.character);
+  setFormulaFromRef_(sheet, row, starts.assetSet, refs.assetSet);
+  setFormulaFromRef_(sheet, row, starts.underwear, refs.underwear);
+  setFormulaFromRef_(sheet, row, starts.wet, refs.wet);
+  setFormulaFromRef_(sheet, row, starts.expression, refs.expression);
+  setFormulaFromRef_(sheet, row, starts.blink, refs.blink);
+
+  const typeCell = sheet.getRange(row, starts.type).getA1Notation();
+  const characterOperand = starts.character
+    ? sheet.getRange(row, starts.character).getA1Notation()
+    : formulaOperandFromRefOrValue_(refs.character, asset.character);
+  const assetSetCell = sheet.getRange(row, starts.assetSet).getA1Notation();
+  const durabilityCell = sheet.getRange(row, starts.durability).getA1Notation();
+  const expressionCell = sheet.getRange(row, starts.expression).getA1Notation();
+  const blinkCell = sheet.getRange(row, starts.blink).getA1Notation();
+  const underwearCell = sheet.getRange(row, starts.underwear).getA1Notation();
+  const wetCell = sheet.getRange(row, starts.wet).getA1Notation();
+
+  const finalNameFormula = [
+    `=IF(${typeCell}="Body",`,
+    `TEXTJOIN("_",TRUE,"ADVBody",${characterOperand},${assetSetCell},`,
+    `IF(${durabilityCell}="—","",${durabilityCell}),`,
+    `IF(${underwearCell}="あり","UnderWear",""),`,
+    `IF(${wetCell}="あり","Wet",""))&".png",`,
+    `TEXTJOIN("_",TRUE,"ADVHead",${characterOperand},${assetSetCell},`,
+    `${expressionCell},${blinkCell},`,
+    `IF(${wetCell}="あり","Wet",""))&".png")`,
+  ].join('');
+  sheet.getRange(row, starts.finalName).setFormula(finalNameFormula);
+}
+
+function listColumnStarts_() {
+  const starts = {};
+  let column = 1;
+  LIST_COLUMNS_.forEach((definition) => {
+    starts[definition.key] = column;
+    column += 1;
+  });
+  return starts;
+}
+
+function setFormulaFromRef_(sheet, row, column, reference) {
+  if (!column || !reference) return;
+  sheet.getRange(row, column).setFormula(`=${reference}`);
+}
+
+function formulaOperandFromRefOrValue_(reference, value) {
+  if (reference) return reference;
+  return `"${String(value == null ? '' : value).replace(/"/g, '""')}"`;
+}
+
+function readSettingValue_(sheet, row, column) {
+  return sheet.getRange(row, column).getValue();
+}
+
+function readSettingText_(sheet, row, column) {
+  return String(readSettingValue_(sheet, row, column) || '').trim();
+}
+
+function settingRef_(sheet, row, column) {
+  const escapedName = sheet.getName().replace(/'/g, "''");
+  return `'${escapedName}'!${columnLetter_(column)}${row}`;
+}
+
+function columnLetter_(column) {
+  let value = Number(column);
+  let result = '';
+  while (value > 0) {
+    value -= 1;
+    result = String.fromCharCode(65 + (value % 26)) + result;
+    value = Math.floor(value / 26);
+  }
+  return result;
+}
+
+function isEnabled_(value) {
+  if (value === true || value === 1) return true;
+  const normalized = String(value || '').normalize('NFKC').trim().toLowerCase();
+  return ['✓', '✔', 'true', '1', '使用', '有効', 'あり', 'yes'].includes(normalized);
+}
+
+function normalizeBinaryOption_(value) {
+  if (value === true || value === 1) return 'あり';
+  const normalized = String(value || '').normalize('NFKC').trim().toLowerCase();
+  return ['✓', '✔', 'true', '1', 'あり', '有', 'yes', 'wet', 'underwear']
+    .includes(normalized)
+    ? 'あり'
+    : 'なし';
+}
+
+function parseDurabilityValues_(value) {
+  let text = String(value == null ? '' : value).normalize('NFKC').trim();
+  if (!text || ['—', '-', 'なし', '省略'].includes(text)) return [''];
+  text = text.replace(/[～〜ー~]/g, '-');
+
+  const rangeMatch = text.match(/^(\d+)\s*-\s*(\d+)$/);
+  if (rangeMatch) {
+    const start = Number(rangeMatch[1]);
+    const end = Number(rangeMatch[2]);
+    const step = start <= end ? 1 : -1;
+    const values = [];
+    for (let current = start; current !== end + step; current += step) {
+      values.push(String(current));
+    }
+    return values;
+  }
+
+  const values = text
+    .split(/[,、/]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return values.length ? values : [''];
+}
+
+function initialDefinitionModel_() {
+  const characters = [
+    { referenceName: 'Ai', outputCode: 'Ai', enabled: '✓' },
+    { referenceName: 'Rena', outputCode: 'Rena', enabled: '' },
+    { referenceName: 'Narumi', outputCode: 'Narumi', enabled: '' },
+  ];
+
+  const bodyDefinitions = [
+    { displayName: '制服（ダメージなし）', characterReference: 'Ai', assetSetCode: 'SCHOOLUNIFORM', durability: '4', underwear: 'あり', wet: 'なし', enabled: '✓' },
+    { displayName: '制服（ダメージなし・濡れ）', characterReference: 'Ai', assetSetCode: 'SCHOOLUNIFORM', durability: '4', underwear: 'あり', wet: 'あり', enabled: '✓' },
+    { displayName: '制服（ダメージ差分）', characterReference: 'Ai', assetSetCode: 'SCHOOLUNIFORM', durability: '1～3', underwear: 'あり', wet: 'なし', enabled: '✓' },
+    { displayName: '全裸', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '下着', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'あり', wet: 'なし', enabled: '' },
+    { displayName: 'ウェイトレス', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: 'ナース', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: 'ネグリジェ', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '逆バニー', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '私服', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '貝殻ビキニ', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '天使', characterReference: 'Ai', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '', characterReference: '', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+    { displayName: '', characterReference: '', assetSetCode: '', durability: '', underwear: 'なし', wet: 'なし', enabled: '' },
+  ];
+
+  const headDefinitions = [
+    { displayName: '制服', characterReference: 'Ai', assetSetCode: 'SCHOOLUNIFORM', wet: 'なし', enabled: '✓' },
+    { displayName: '制服（濡れ）', characterReference: 'Ai', assetSetCode: 'SCHOOLUNIFORM', wet: 'あり', enabled: '✓' },
+    { displayName: '裸・下着共有', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: 'ウェイトレス', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: 'ナース', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: 'ネグリジェ', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '逆バニー', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '私服', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '貝殻ビキニ', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '天使', characterReference: 'Ai', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '', characterReference: '', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '', characterReference: '', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '', characterReference: '', assetSetCode: '', wet: 'なし', enabled: '' },
+    { displayName: '', characterReference: '', assetSetCode: '', wet: 'なし', enabled: '' },
+  ];
+
+  const expressions = Array.from(
+    { length: ASSET_PREVIEW.EXPRESSION_SLOTS },
+    (_, index) => {
+      if (index === 0) return { referenceName: '通常', outputCode: 'Default', enabled: '✓', characterReference: 'Ai' };
+      if (index === 1) return { referenceName: '笑顔2', outputCode: 'Smile2', enabled: '✓', characterReference: 'Ai' };
+      if (index === 2) return { referenceName: '悲しみ', outputCode: 'Sad', enabled: '✓', characterReference: 'Ai' };
+      return { referenceName: '', outputCode: '', enabled: '', characterReference: '' };
+    },
+  );
+
+  const blinks = [
+    { referenceName: '目明き0', outputNumber: '1', appearance: '開き', enabled: '✓' },
+    { referenceName: '目明き1', outputNumber: '2', appearance: '半目', enabled: '✓' },
+    { referenceName: '目明き2', outputNumber: '3', appearance: '閉じ', enabled: '✓' },
+  ];
+
+  return { characters, bodyDefinitions, headDefinitions, expressions, blinks };
+}
+
+function buildSettingsPreview_(sheet) {
+  const C = ASSET_PREVIEW.COLORS;
+  setGridBase_(
+    sheet,
+    ASSET_PREVIEW.SETTINGS_ROWS,
+    ASSET_PREVIEW.SETTINGS_COLUMNS,
+  );
+  sheet.setTabColor('#F5B942');
+  sheet.setFrozenRows(6);
+
+  mergeAndStyle_(sheet, 1, 1, 2, 64, '設定｜命名マスター', {
+    background: C.title,
+    fontColor: C.titleInk,
+    fontSize: 16,
+    bold: true,
+    align: 'left',
+  });
+  mergeAndStyle_(
+    sheet,
+    3,
+    1,
+    2,
+    64,
+    '先に編集対象キャラクターを選択し、黄色セルへ定義を入力してから一覧を再生成します。',
+    {
+      background: '#FFF4CC',
+      fontColor: C.ink,
+      fontSize: 10,
+      align: 'left',
+    },
+  );
+
+  const model = initialDefinitionModel_();
+  let row = 7;
+  row = drawSettingsTable_(
+    sheet,
+    row,
+    'A｜キャラクター',
+    [
+      { label: '参照名', span: 12, input: true },
+      { label: '出力コード', span: 12, input: true },
+      { label: '使用', span: 6, input: true },
+    ],
+    model.characters.map((item) => [item.referenceName, item.outputCode, item.enabled]),
+  );
+
+  row += 2;
+  row = drawSettingsTable_(
+    sheet,
+    row,
+    'B｜Body定義',
+    [
+      { label: '表示名または参照名', span: 15, input: true },
+      { label: 'キャラクター', span: 8, input: true },
+      { label: '衣装コード', span: 14, input: true },
+      { label: '耐久', span: 6, input: true },
+      { label: '下着', span: 6, input: true },
+      { label: 'Wet', span: 5, input: true },
+      { label: '使用', span: 5, input: true },
+    ],
+    model.bodyDefinitions.map((item) => [
+      item.displayName,
+      item.characterReference,
+      item.assetSetCode,
+      item.durability,
+      item.underwear,
+      item.wet,
+      item.enabled,
+    ]),
+  );
+
+  row += 2;
+  row = drawSettingsTable_(
+    sheet,
+    row,
+    'C｜Head定義',
+    [
+      { label: '表示名または参照名', span: 18, input: true },
+      { label: 'キャラクター', span: 8, input: true },
+      { label: 'Headセットコード', span: 18, input: true },
+      { label: 'Wet', span: 6, input: true },
+      { label: '使用', span: 6, input: true },
+    ],
+    model.headDefinitions.map((item) => [
+      item.displayName,
+      item.characterReference,
+      item.assetSetCode,
+      item.wet,
+      item.enabled,
+    ]),
+  );
+
+  row += 2;
+  row = drawSettingsTable_(
+    sheet,
+    row,
+    'D｜表情',
+    [
+      { label: '参照名', span: 16, input: true },
+      { label: '出力コード', span: 16, input: true },
+      { label: '使用', span: 6, input: true },
+      { label: 'キャラクター', span: 12, input: true },
+    ],
+    model.expressions.map((item) => [
+      item.referenceName,
+      item.outputCode,
+      item.enabled,
+      item.characterReference,
+    ]),
+  );
+
+  row += 2;
+  row = drawSettingsTable_(
+    sheet,
+    row,
+    'E｜目パチ対応',
+    [
+      { label: '参照名', span: 16, input: true },
+      { label: '出力番号', span: 10, input: true },
+      { label: '見た目', span: 12, input: true },
+      { label: '使用', span: 6, input: true },
+    ],
+    model.blinks.map((item) => [
+      item.referenceName,
+      item.outputNumber,
+      item.appearance,
+      item.enabled,
+    ]),
+  );
+
+  row += 2;
+  drawSettingsTable_(
+    sheet,
+    row,
+    'F｜個別対応（通常は非表示）',
+    [
+      { label: '処理', span: 10, input: true },
+      { label: '対象ファイル名（完全一致）', span: 24, input: true },
+      { label: '対象キャラクター（直接追加）／備考', span: 20, input: true },
+      { label: '使用', span: 6, input: true },
+    ],
+    Array.from(
+      { length: ASSET_PREVIEW.EXCEPTION_SLOTS },
+      () => ['', '', '', ''],
+    ),
+  );
+
+  setSelectedSettingsCharacter_(sheet, initialSettingsEditTarget_(model));
+  applySettingsWorkView_(sheet);
+}
+
+function applySettingsWorkView_(sheet) {
+  sheet.showRows(1, sheet.getMaxRows());
+  ensureSettingsEditTargetControl_(sheet);
+  applyCharacterColumnValidations_(sheet, false);
+  applyExceptionValidations_(sheet);
+  applySettingsCharacterFilter_(sheet);
+  showIndividualSettings_(sheet, false);
+}
+
+function updateSettingsLayout_(sheet) {
+  ensureExpressionCharacterColumn_(sheet);
+  const C = ASSET_PREVIEW.COLORS;
+  const rows = sheet.getMaxRows();
+  ensureSheetSize_(sheet, rows, ASSET_PREVIEW.SETTINGS_COLUMNS);
+  setGridBase_(sheet, rows, ASSET_PREVIEW.SETTINGS_COLUMNS);
+  sheet.setTabColor('#F5B942');
+  sheet.setFrozenRows(6);
+
+  sheet.getRange(1, 1, 2, 64).breakApart();
+  mergeAndStyle_(sheet, 1, 1, 2, 64, '設定｜命名マスター', {
+    background: C.title,
+    fontColor: C.titleInk,
+    fontSize: 16,
+    bold: true,
+    align: 'left',
+  });
+  sheet.getRange(3, 1, 2, 64).breakApart();
+  mergeAndStyle_(
+    sheet,
+    3,
+    1,
+    2,
+    64,
+    '先に編集対象キャラクターを選択し、黄色セルへ定義を入力してから一覧を再生成します。',
+    {
+      background: '#FFF4CC',
+      fontColor: C.ink,
+      fontSize: 10,
+      align: 'left',
+    },
+  );
+
+  const layouts = resolveSettingsLayouts_(sheet);
+  Object.keys(SETTINGS_SECTION_COLUMNS_).forEach((key) => {
+    styleSettingsSection_(sheet, layouts[key], SETTINGS_SECTION_COLUMNS_[key]);
+  });
+  applySettingsWorkView_(sheet);
+}
+
+function styleSettingsSection_(sheet, layout, columns) {
+  const C = ASSET_PREVIEW.COLORS;
+  const totalSpan = columns.reduce((sum, column) => sum + column.span, 0);
+  sheet.getRange(layout.titleRow, 1, 2, totalSpan).breakApart();
+  mergeAndStyle_(sheet, layout.titleRow, 1, 2, totalSpan, layout.title, {
+    background: C.header,
+    fontColor: C.headerInk,
+    fontSize: 11,
+    bold: true,
+    align: 'left',
+  });
+
+  let columnIndex = 1;
+  columns.forEach((column) => {
+    sheet.getRange(layout.headerRow, columnIndex, 2, column.span).breakApart();
+    mergeAndStyle_(sheet, layout.headerRow, columnIndex, 2, column.span, column.label, {
+      background: '#DDE2EA',
+      fontColor: C.ink,
+      fontSize: 9,
+      bold: true,
+      align: 'center',
+    });
+    columnIndex += column.span;
+  });
+
+  for (let index = 0; index < layout.rowCount; index += 1) {
+    const row = layout.dataStartRow + index * layout.rowStep;
+    let dataColumn = 1;
+    columns.forEach((column, columnOffset) => {
+      const range = sheet.getRange(row, dataColumn, 2, column.span);
+      const hasValue = readSettingValue_(sheet, row, dataColumn) !== '';
+      range.breakApart();
+      range.merge();
+      range
+        .setBackground(C.input)
+        .setFontColor(hasValue ? C.ink : '#98A2B3')
+        .setFontFamily('Noto Sans JP')
+        .setFontSize(9)
+        .setFontWeight('normal')
+        .setHorizontalAlignment(
+          columnOffset === 1 || column.label.includes('コード') ? 'left' : 'center',
+        )
+        .setVerticalAlignment('middle')
+        .setWrap(true)
+        .setBorder(
+          true,
+          true,
+          true,
+          true,
+          false,
+          false,
+          C.grid,
+          SpreadsheetApp.BorderStyle.SOLID,
+        );
+      dataColumn += column.span;
+    });
+  }
+}
+
+function ensureSettingsEditTargetControl_(sheet) {
+  const C = ASSET_PREVIEW.COLORS;
+  const control = SETTINGS_LAYOUT_.editTarget;
+  const currentValue = readSettingText_(sheet, control.row, control.inputColumn);
+  const model = readDefinitionModelFromSettings_(sheet);
+  const codes = registeredCharacterCodes_(model);
+  const selected = currentValue === control.allValue
+    || codes.includes(currentValue)
+    ? currentValue
+    : control.allValue;
+
+  const controlBand = sheet.getRange(
+    control.row,
+    1,
+    control.rowSpan,
+    ASSET_PREVIEW.SETTINGS_COLUMNS,
+  );
+  controlBand.clearDataValidations();
+  sheet.getRange(
+    control.row,
+    control.labelColumn,
+    control.rowSpan,
+    control.labelSpan,
+  ).breakApart();
+  sheet.getRange(
+    control.row,
+    control.inputColumn,
+    control.rowSpan,
+    control.inputSpan,
+  ).breakApart();
+  mergeAndStyle_(
+    sheet,
+    control.row,
+    control.labelColumn,
+    control.rowSpan,
+    control.labelSpan,
+    control.label,
+    {
+      background: '#DDE2EA',
+      fontColor: C.ink,
+      fontSize: 10,
+      bold: true,
+      align: 'center',
+    },
+  );
+  mergeAndStyle_(
+    sheet,
+    control.row,
+    control.inputColumn,
+    control.rowSpan,
+    control.inputSpan,
+    selected,
+    {
+      background: C.input,
+      fontColor: C.ink,
+      fontSize: 10,
+      bold: true,
+      align: 'center',
+    },
+  );
+  applyValueListValidation_(
+    sheet.getRange(control.row, control.inputColumn),
+    codes.concat([control.allValue]),
+  );
+  return selected;
+}
+
+function registeredCharacterCodes_(model) {
+  return (model.characters || [])
+    .map((character) => String(character.outputCode || '').trim())
+    .filter((code, index, values) => code && values.indexOf(code) === index);
+}
+
+function initialSettingsEditTarget_(model) {
+  const enabled = (model.characters || []).find((character) => (
+    isEnabled_(character.enabled)
+    && String(character.outputCode || '').trim()
+  ));
+  if (enabled) return String(enabled.outputCode).trim();
+  const codes = registeredCharacterCodes_(model);
+  return codes[0] || SETTINGS_LAYOUT_.editTarget.allValue;
+}
+
+function applyValueListValidation_(range, values) {
+  const choices = (values || []).filter(Boolean);
+  if (!choices.length) {
+    range.clearDataValidations();
+    return;
+  }
+  range.setDataValidation(buildValueListValidationRule_(choices));
+}
+
+function buildValueListValidationRule_(values) {
+  return SpreadsheetApp.newDataValidation()
+    .requireValueInList(values, true)
+    .setAllowInvalid(false)
+    .build();
+}
+
+function applyCharacterColumnValidations_(sheet, includeEditTarget) {
+  const model = readDefinitionModelFromSettings_(sheet);
+  const codes = registeredCharacterCodes_(model);
+  const layouts = resolveSettingsLayouts_(sheet);
+  const targets = [];
+  [layouts.body, layouts.head, layouts.expressions].forEach((layout) => {
+    for (let index = 0; index < layout.rowCount; index += 1) {
+      const row = layout.dataStartRow + index * layout.rowStep;
+      targets.push(`${columnLetter_(layout.columns.character)}${row}`);
+    }
+  });
+  const rangeList = sheet.getRangeList(targets);
+  if (codes.length) {
+    setRangeListDataValidation_(rangeList, buildValueListValidationRule_(codes));
+  } else {
+    rangeList.clearDataValidations();
+  }
+  if (includeEditTarget !== false) {
+    applyValueListValidation_(
+      sheet.getRange(
+        SETTINGS_LAYOUT_.editTarget.row,
+        SETTINGS_LAYOUT_.editTarget.inputColumn,
+      ),
+      codes.concat([SETTINGS_LAYOUT_.editTarget.allValue]),
+    );
+  }
+}
+
+function applyExceptionValidations_(sheet) {
+  const exceptions = resolveSettingsLayouts_(sheet).exceptions;
+  const allTargets = [];
+  for (let index = 0; index < exceptions.rowCount; index += 1) {
+    const row = exceptions.dataStartRow + index * exceptions.rowStep;
+    allTargets.push(`${columnLetter_(exceptions.columns.operation)}${row}`);
+  }
+  if (!allTargets.length) return;
+  const rangeList = sheet.getRangeList(allTargets);
+  rangeList.clearDataValidations();
+  const definitions = readSettingsDefinitionsForSection_(
+    sheet,
+    exceptions,
+    'exceptions',
+  );
+  let lastMeaningfulIndex = -1;
+  definitions.forEach((definition, index) => {
+    if (isMeaningfulExceptionDefinition_(definition)) lastMeaningfulIndex = index;
+  });
+  const activeCount = Math.min(
+    exceptions.rowCount,
+    Math.max(ASSET_PREVIEW.EXCEPTION_SLOTS, lastMeaningfulIndex + 1),
+  );
+  setRangeListDataValidation_(
+    sheet.getRangeList(allTargets.slice(0, activeCount)),
+    buildValueListValidationRule_(['除外', '直接追加']),
+  );
+}
+
+function setRangeListDataValidation_(rangeList, rule) {
+  rangeList.getRanges().forEach((range) => {
+    range.setDataValidation(rule);
+  });
+}
+
+function setSelectedSettingsCharacter_(sheet, characterCode) {
+  sheet.getRange(
+    SETTINGS_LAYOUT_.editTarget.row,
+    SETTINGS_LAYOUT_.editTarget.inputColumn,
+  ).setValue(characterCode || SETTINGS_LAYOUT_.editTarget.allValue);
+}
+
+function selectedSettingsCharacter_(sheet) {
+  return readSettingText_(
+    sheet,
+    SETTINGS_LAYOUT_.editTarget.row,
+    SETTINGS_LAYOUT_.editTarget.inputColumn,
+  ) || SETTINGS_LAYOUT_.editTarget.allValue;
+}
+
+function definitionCharacterOutputCode_(model, characterToken) {
+  const character = findCharacterByExactToken_(model, characterToken);
+  return character ? character.outputCode : '';
+}
+
+function applySettingsCharacterFilter_(sheet) {
+  const model = readDefinitionModelFromSettings_(sheet);
+  const layouts = resolveSettingsLayouts_(sheet);
+  const codes = registeredCharacterCodes_(model);
+  let selected = selectedSettingsCharacter_(sheet);
+  if (selected !== SETTINGS_LAYOUT_.editTarget.allValue && !codes.includes(selected)) {
+    selected = SETTINGS_LAYOUT_.editTarget.allValue;
+    setSelectedSettingsCharacter_(sheet, selected);
+  }
+
+  const sections = [
+    { layout: layouts.body, rows: model.bodyDefinitions, meaningful: isMeaningfulBodyDefinition_ },
+    { layout: layouts.head, rows: model.headDefinitions, meaningful: isMeaningfulHeadDefinition_ },
+    { layout: layouts.expressions, rows: model.expressions, meaningful: isMeaningfulExpressionDefinition_ },
+  ];
+  sections.forEach((section) => {
+    const matchingRows = section.rows.filter((definition) => {
+      const token = section.layout === layouts.expressions
+        ? effectiveExpressionCharacterReference_(definition)
+        : definition.characterReference;
+      return section.meaningful(definition)
+        && definitionCharacterOutputCode_(model, token) === selected;
+    });
+    let emptyRowShown = false;
+    section.rows.forEach((definition) => {
+      const token = section.layout === layouts.expressions
+        ? effectiveExpressionCharacterReference_(definition)
+        : definition.characterReference;
+      const definitionCode = definitionCharacterOutputCode_(model, token);
+      const isEmpty = !section.meaningful(definition);
+      const show = selected === SETTINGS_LAYOUT_.editTarget.allValue
+        || definitionCode === selected
+        || (!matchingRows.length && isEmpty && !emptyRowShown);
+      if (!matchingRows.length && isEmpty && show) emptyRowShown = true;
+      if (show) {
+        sheet.showRows(definition.row, section.layout.rowStep);
+      } else {
+        sheet.hideRows(definition.row, section.layout.rowStep);
+      }
+    });
+  });
+  return selected;
+}
+
+function onEdit(event) {
+  if (!event || !event.range) return;
+  const range = event.range;
+  const sheet = range.getSheet();
+  if (sheet.getName() !== ASSET_PREVIEW.SETTINGS_SHEET) return;
+  const row = range.getRow();
+  const column = range.getColumn();
+  if (
+    row === SETTINGS_LAYOUT_.editTarget.row
+    && column === SETTINGS_LAYOUT_.editTarget.inputColumn
+  ) {
+    applySettingsCharacterFilter_(sheet);
+    return;
+  }
+
+  const characters = resolveSettingsLayouts_(sheet).characters;
+  const withinOutputColumns = column >= characters.columns.outputCode
+    && column < characters.columns.outputCode + 12;
+  const withinCharacterRows = row >= characters.dataStartRow
+    && row < characters.dataStartRow + characters.rowCount * characters.rowStep;
+  if (withinOutputColumns && withinCharacterRows) {
+    ensureSettingsEditTargetControl_(sheet);
+    applyCharacterColumnValidations_(sheet);
+    applySettingsCharacterFilter_(sheet);
+  }
+}
+
+function ensureExpressionCharacterColumn_(sheet) {
+  const expressions = resolveSettingsLayouts_(sheet).expressions;
+  const characterColumn = expressions.columns.character;
+  if (readSettingText_(sheet, expressions.headerRow, characterColumn) === 'キャラクター') {
+    return false;
+  }
+
+  const C = ASSET_PREVIEW.COLORS;
+  sheet.getRange(expressions.titleRow, 1, 2, 50).breakApart();
+  mergeAndStyle_(sheet, expressions.titleRow, 1, 2, 50, expressions.title, {
+    background: C.header,
+    fontColor: C.headerInk,
+    fontSize: 11,
+    bold: true,
+    align: 'left',
+  });
+  sheet.getRange(expressions.headerRow, characterColumn, 2, 12).breakApart();
+  mergeAndStyle_(sheet, expressions.headerRow, characterColumn, 2, 12, 'キャラクター', {
+    background: '#DDE2EA',
+    fontColor: C.ink,
+    fontSize: 9,
+    bold: true,
+    align: 'center',
+  });
+  for (let index = 0; index < expressions.rowCount; index += 1) {
+    const row = expressions.dataStartRow + index * expressions.rowStep;
+    const currentValue = readSettingValue_(sheet, row, characterColumn);
+    const hasLegacyExpressionContent = Boolean(
+      readSettingText_(sheet, row, expressions.columns.referenceName)
+      || readSettingText_(sheet, row, expressions.columns.outputCode)
+      || isEnabled_(readSettingValue_(sheet, row, expressions.columns.enabled)),
+    );
+    const characterReference = currentValue || (hasLegacyExpressionContent ? 'Ai' : '');
+    sheet.getRange(row, characterColumn, 2, 12).breakApart();
+    mergeAndStyle_(sheet, row, characterColumn, 2, 12, characterReference, {
+      background: C.input,
+      fontColor: characterReference === '' ? '#98A2B3' : C.ink,
+      fontSize: 9,
+      bold: false,
+      align: 'center',
+    });
+  }
+  return true;
+}
+
+function drawSettingsTable_(sheet, startRow, title, columns, rows) {
+  const C = ASSET_PREVIEW.COLORS;
+  const totalSpan = columns.reduce((sum, column) => sum + column.span, 0);
+
+  mergeAndStyle_(sheet, startRow, 1, 2, totalSpan, title, {
+    background: C.header,
+    fontColor: C.headerInk,
+    fontSize: 11,
+    bold: true,
+    align: 'left',
+  });
+
+  let columnIndex = 1;
+  columns.forEach((column) => {
+    mergeAndStyle_(sheet, startRow + 2, columnIndex, 2, column.span, column.label, {
+      background: '#DDE2EA',
+      fontColor: C.ink,
+      fontSize: 9,
+      bold: true,
+      align: 'center',
+    });
+    columnIndex += column.span;
+  });
+
+  rows.forEach((values, rowIndex) => {
+    const targetRow = startRow + 4 + rowIndex * 2;
+    let targetColumn = 1;
+    columns.forEach((column, columnOffset) => {
+      const value = values[columnOffset] == null ? '' : values[columnOffset];
+      mergeAndStyle_(sheet, targetRow, targetColumn, 2, column.span, value, {
+        background: column.input ? C.input : '#FFFFFF',
+        fontColor: value === '' && column.input ? '#98A2B3' : C.ink,
+        fontSize: 9,
+        bold: false,
+        align: columnOffset === 1 || column.label.includes('コード') || column.label.includes('URL')
+          ? 'left'
+          : 'center',
+      });
+      targetColumn += column.span;
+    });
+  });
+
+  return startRow + 4 + rows.length * 2;
+}
+
+function preparePreviewSheet_(spreadsheet, name, minimumRows, minimumColumns) {
+  let sheet = spreadsheet.getSheetByName(name);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(name);
+  }
+
+  sheet.showRows(1, sheet.getMaxRows());
+  sheet.showColumns(1, sheet.getMaxColumns());
+  sheet.getImages().forEach((image) => image.remove());
+  const existingRange = sheet.getRange(
+    1,
+    1,
+    sheet.getMaxRows(),
+    sheet.getMaxColumns(),
+  );
+  existingRange.breakApart();
+  existingRange.clearDataValidations();
+  sheet.setFrozenRows(0);
+  sheet.setFrozenColumns(0);
+  sheet.clear();
+
+  ensureSheetSize_(sheet, minimumRows, minimumColumns);
+  if (sheet.getMaxRows() > minimumRows) {
+    sheet.deleteRows(minimumRows + 1, sheet.getMaxRows() - minimumRows);
+  }
+  if (sheet.getMaxColumns() > minimumColumns) {
+    sheet.deleteColumns(minimumColumns + 1, sheet.getMaxColumns() - minimumColumns);
+  }
+  return sheet;
+}
+
+function ensureSheetSize_(sheet, rows, columns) {
+  if (sheet.getMaxRows() < rows) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), rows - sheet.getMaxRows());
+  }
+  if (sheet.getMaxColumns() < columns) {
+    sheet.insertColumnsAfter(
+      sheet.getMaxColumns(),
+      columns - sheet.getMaxColumns(),
+    );
+  }
+}
+
+function setGridBase_(sheet, rows, columns) {
+  const C = ASSET_PREVIEW.COLORS;
+  sheet.setHiddenGridlines(false);
+  sheet.setColumnWidths(1, columns, ASSET_PREVIEW.GRID_WIDTH_PX);
+  sheet.setRowHeights(1, rows, ASSET_PREVIEW.GRID_HEIGHT_PX);
+  sheet.getRange(1, 1, rows, columns)
+    .setBackground(C.canvas)
+    .setFontFamily('Noto Sans JP')
+    .setFontColor(C.ink)
+    .setVerticalAlignment('middle')
+    .setWrap(true);
+}
+
+function mergeAndStyle_(sheet, row, column, rowSpan, columnSpan, value, style) {
+  const C = ASSET_PREVIEW.COLORS;
+  const range = sheet.getRange(row, column, rowSpan, columnSpan);
+  range.merge();
+  range
+    .setValue(value)
+    .setBackground(style.background || '#FFFFFF')
+    .setFontColor(style.fontColor || C.ink)
+    .setFontSize(style.fontSize || 10)
+    .setFontWeight(style.bold ? 'bold' : 'normal')
+    .setHorizontalAlignment(style.align || 'left')
+    .setVerticalAlignment('middle')
+    .setWrap(true)
+    .setBorder(true, true, true, true, false, false, C.grid, SpreadsheetApp.BorderStyle.SOLID);
+  return range;
+}
+
+function styleListCell_(sheet, row, column, value, style) {
+  const C = ASSET_PREVIEW.COLORS;
+  const range = sheet.getRange(row, column);
+  range
+    .setValue(value)
+    .setBackground(style.background || '#FFFFFF')
+    .setFontColor(style.fontColor || C.ink)
+    .setFontSize(style.fontSize || 10)
+    .setFontWeight(style.bold ? 'bold' : 'normal')
+    .setHorizontalAlignment(style.align || 'left')
+    .setVerticalAlignment('middle')
+    .setWrap(true)
+    .setBorder(true, true, true, true, false, false, C.grid, SpreadsheetApp.BorderStyle.SOLID);
+  return range;
+}

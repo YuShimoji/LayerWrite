@@ -1,0 +1,65 @@
+{
+  "gasSyntax": "OK (vm.Script)",
+  "exactAiNames": "23/23",
+  "counts": {
+    "Ai": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    }
+  },
+  "expressionCounts": {
+    "Default": 6,
+    "Smile2": 6,
+    "Sad": 6
+  },
+  "sadExactNames": "6/6",
+  "wrongTokens": {
+    "Smile": 0,
+    "Underwear": 0
+  },
+  "officialUnderWearCount": 5,
+  "headDurabilityViolations": 0,
+  "bodyDamageWetViolations": 0,
+  "characterSeparation": {
+    "Ai": 23,
+    "RenaTemporary": 1,
+    "crossContamination": 0
+  },
+  "dynamicCounts": {
+    "normal": 23,
+    "bodyDefinitionDisabled": 22,
+    "restored": 23
+  },
+  "compact": {
+    "dataRows": 23,
+    "rowsPerAsset": 1,
+    "mergedAssetRows": 0,
+    "physicalRows": 39,
+    "columns": 8
+  },
+  "detail": {
+    "rowsPerAsset": 5,
+    "physicalRows": 131,
+    "columns": 50
+  },
+  "displayModeDoesNotAutoRewrite": true,
+  "settingsPreservedOnRegeneration": true,
+  "formulaReferences": "OK",
+  "diagnostics": {
+    "normal": "問題なし",
+    "duplicateDetected": 1,
+    "blankDetected": 1,
+    "invalidFilenameDetected": true,
+    "invalidSheetNameDetected": true,
+    "readOnly": true
+  },
+  "legacyHiddenOnlyAfterSuccess": true,
+  "disabledCharacterSheetHiddenAndReused": true,
+  "unrelatedSheetPreserved": true,
+  "frozenColumns": 0,
+  "hiddenExceptionRows": "153-180",
+  "forbiddenLabelsDisplayed": [],
+  "sourceSpreadsheetModified": false,
+  "evidenceKind": "ローカル診断用（実Google Sheetsの証跡ではない）"
+}

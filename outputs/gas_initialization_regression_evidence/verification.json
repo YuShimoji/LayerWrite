@@ -1,0 +1,533 @@
+{
+  "gasSyntax": "OK (vm.Script)",
+  "officialSheetNames": {
+    "settings": "設定",
+    "characterExample": "素材リスト_Ai"
+  },
+  "migration": {
+    "settingsRenamedWithoutRebuild": true,
+    "settingsContentPreserved": true,
+    "legacyCharacterSheetReused": true,
+    "duplicateLegacyCharacterArchivedAs": "退避_素材リスト_Ai_案_2",
+    "namesBefore": [
+      "制作進行",
+      "旧_素材リスト",
+      "素材リスト_Ai_案",
+      "素材リスト_案",
+      "設定_案"
+    ],
+    "namesAfter": [
+      "制作進行",
+      "旧_素材リスト",
+      "旧_素材リスト_2",
+      "素材リスト_Ai",
+      "設定"
+    ]
+  },
+  "exactAiNames": "23/23",
+  "counts": {
+    "Ai": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    }
+  },
+  "expressionCounts": {
+    "Default": 6,
+    "Smile2": 6,
+    "Sad": 6
+  },
+  "sadExactNames": "6/6",
+  "wrongTokens": {
+    "Smile": 0,
+    "Underwear": 0
+  },
+  "officialUnderWearCount": 5,
+  "headDurabilityViolations": 0,
+  "bodyDamageWetViolations": 0,
+  "characterSeparation": {
+    "Ai": 23,
+    "RenaTemporary": 1,
+    "crossContamination": 0
+  },
+  "menu": {
+    "regular": [
+      "キャラクター別一覧を再生成",
+      "キャラクター定義を複製",
+      "簡易診断",
+      "設定レイアウトを更新"
+    ],
+    "definitionSubmenu": [
+      "Body定義",
+      "Head定義",
+      "表情定義",
+      "目パチ定義",
+      "キャラクター"
+    ],
+    "individualSubmenu": [
+      "ファイル名を除外",
+      "設定を表示／非表示"
+    ],
+    "recoverySubmenu": [
+      "設定を完全初期化"
+    ],
+    "ambiguousRebuildItemRemoved": true
+  },
+  "settingsCharacterFilter": {
+    "controlRows": "5-6",
+    "formalLabelRange": "A5:L6",
+    "formalInputRange": "M5:X6",
+    "validationAnchor": "M5",
+    "initialValueAfterCompleteInitialization": "Ai",
+    "choices": [
+      "Ai",
+      "Rena",
+      "Narumi",
+      "すべて"
+    ],
+    "AiVisibleDefinitions": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "RenaVisibleDefinitions": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "NarumiVisibleDefinitions": {
+      "body": 0,
+      "head": 0,
+      "expressions": 0
+    },
+    "allShowsEveryLogicalRow": true,
+    "charactersAndBlinksAlwaysVisible": true,
+    "definitionsAndEnabledStatesPreservedAcrossSwitches": true,
+    "exactOutputCodeMatching": true
+  },
+  "hiddenRowsProcessing": {
+    "selectedCharacter": "Rena",
+    "generated": {
+      "Ai": 23,
+      "Rena": 23
+    },
+    "diagnosticsInspectedCharacters": 2,
+    "duplicateCopyDetectedInHiddenRows": true
+  },
+  "characterColumnValidation": {
+    "sections": [
+      "Body",
+      "Head",
+      "表情"
+    ],
+    "choices": [
+      "Ai",
+      "Rena",
+      "Narumi"
+    ],
+    "allowInvalid": false,
+    "dynamicRowsCovered": true,
+    "outputCodeChangeRefreshesChoices": true,
+    "removedSelectionFallsBackToAll": true
+  },
+  "characterDefinitionCopy": {
+    "source": "Ai",
+    "target": "Rena",
+    "copied": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "emptyRowsExcluded": true,
+    "enabledStatesPreserved": true,
+    "sourceDefinitionsPreserved": true,
+    "formattingPreserved": true,
+    "dataValidationPreserved": true,
+    "formulasPreserved": true,
+    "automaticListRegeneration": false,
+    "insertedPhysicalRows": 32,
+    "legacyGlobalExpressionsAssignedToAi": "3/3"
+  },
+  "dynamicSettingsSections": {
+    "bodyLogicalRows": 24,
+    "headLogicalRows": 20,
+    "expressionLogicalRows": 24,
+    "blinkLogicalRows": 3,
+    "boundariesDetectedBySectionTitles": true,
+    "blinkDefinitionsPreserved": true
+  },
+  "definitionRowAddition": {
+    "supportedSections": [
+      "キャラクター",
+      "Body",
+      "Head",
+      "表情",
+      "目パチ",
+      "個別対応"
+    ],
+    "blankRowsReusedBeforeInsertion": true,
+    "insertedPhysicalRowsWhenFull": 2,
+    "selectedCharacterAssignedAutomatically": "Ai",
+    "allSelectionSafelyRejected": true,
+    "blankSelectionSafelyRejected": true,
+    "invalidSelectionFocuses": "設定!M5",
+    "strictCharacterValidationApplied": true,
+    "newBodyFile": "ADVBody_Ai_BONUS_4.png",
+    "existingAiNamesPreserved": "23/23",
+    "unrelatedSheetUntouched": true,
+    "localUpdateCoverage": {
+      "キャラクター": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "Body": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "Head": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "表情": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "目パチ": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "個別対応": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      }
+    }
+  },
+  "editTargetWarning": {
+    "rejectedValues": [
+      "未選択",
+      "すべて",
+      "未登録コード"
+    ],
+    "rejectedSections": [
+      "Body",
+      "Head",
+      "表情"
+    ],
+    "mutationCount": 0,
+    "selectedCellAfterWarning": "設定!M5",
+    "notificationMethods": [
+      "Spreadsheet UI alert",
+      "toast"
+    ],
+    "messageIncludesCurrentValueAndNextAction": true
+  },
+  "definitionAdditionPerformance": {
+    "evidenceKind": "ローカルモック比較（実Google Sheetsの秒数保証ではない）",
+    "blankSlotReuse": {
+      "beforeFullRedraw": {
+        "medianMs": 30.594,
+        "serviceCalls": 5653,
+        "callsByType": {
+          "range": 892,
+          "read": 402,
+          "value": 38,
+          "format": 3480,
+          "merge": 780,
+          "visibility": 54,
+          "validation": 5,
+          "rangeList": 2
+        },
+        "touchedCells": 12160,
+        "maxMutationCells": 12160
+      },
+      "afterLocalizedUpdate": {
+        "medianMs": 0.728,
+        "serviceCalls": 14,
+        "callsByType": {
+          "range": 6,
+          "read": 5,
+          "value": 1,
+          "validation": 1,
+          "visibility": 1
+        },
+        "touchedCells": 1,
+        "maxMutationCells": 128
+      }
+    },
+    "twoPhysicalRowInsertion": {
+      "beforeFullRedraw": {
+        "medianMs": 41.933,
+        "serviceCalls": 5776,
+        "callsByType": {
+          "range": 917,
+          "read": 419,
+          "structure": 1,
+          "value": 40,
+          "format": 3543,
+          "merge": 794,
+          "visibility": 55,
+          "validation": 5,
+          "rangeList": 2
+        },
+        "touchedCells": 12288,
+        "maxMutationCells": 12288
+      },
+      "afterLocalizedUpdate": {
+        "medianMs": 5.869,
+        "serviceCalls": 40,
+        "callsByType": {
+          "range": 17,
+          "read": 5,
+          "structure": 1,
+          "merge": 8,
+          "copyFormat": 1,
+          "copyValidation": 1,
+          "format": 2,
+          "value": 3,
+          "validation": 1,
+          "visibility": 1
+        },
+        "touchedCells": 118,
+        "maxMutationCells": 128
+      }
+    },
+    "codePathAudit": {
+      "wholeLayoutUpdateCallsPerAdd": 0,
+      "flushCallsInPureAdd": 0,
+      "flushCallsInMenuOperation": 1,
+      "wideCellByCellFormattingLoop": false,
+      "blankReuseMaximumUpdate": "既存2物理行のアンカー値・必要な入力規則・表示状態のみ",
+      "insertionMaximumUpdate": "新規2物理行×対象セクション幅（Bodyは59列）"
+    }
+  },
+  "individualHandling": {
+    "implementedOperation": "除外",
+    "matching": "最終ファイル名の完全一致",
+    "target": "ADVHead_Ai_SCHOOLUNIFORM_Sad_3_Wet.png",
+    "before": 23,
+    "after": 22,
+    "excludedCount": 1,
+    "similarNamePreserved": true,
+    "disabledRuleRestoresCount": 23,
+    "duplicateUnknownAndBlankSafelyRejected": true,
+    "invalidRulesDetectedByDiagnostics": true,
+    "settingsNormallyHiddenAndManuallyViewable": true,
+    "unrelatedSheetUntouched": true
+  },
+  "zeroDefinitionCharacters": {
+    "Rena": {
+      "officialSheetCreated": true,
+      "counts": {
+        "body": 0,
+        "head": 0,
+        "total": 0
+      },
+      "guidanceDisplayedOnce": true,
+      "diagnosticDetected": true
+    },
+    "Narumi": {
+      "officialSheetCreated": true,
+      "disabledSheetHiddenNotDeleted": true
+    }
+  },
+  "manualRenaEdit": {
+    "outfitCode": "RENA_TEST_COSTUME",
+    "outfitAffectedFiles": 1,
+    "expressionCode": "RenaDefaultTest",
+    "expressionAffectedFiles": 6,
+    "generatedCounts": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    },
+    "AiNamesStillExact": "23/23",
+    "crossContamination": 0
+  },
+  "copySafetyStops": {
+    "duplicateTarget": true,
+    "sameSourceAndTarget": true,
+    "unknownCharacter": true,
+    "blankInput": true,
+    "writeFailureValuesAndInsertedRowsRolledBack": true
+  },
+  "dynamicCounts": {
+    "normal": 23,
+    "bodyDefinitionDisabled": 22,
+    "restored": 23
+  },
+  "compactOnly": {
+    "storedDetailSetting": {
+      "dataRows": 23,
+      "physicalRows": 39,
+      "columns": 8,
+      "mergedAssetRows": 0
+    },
+    "storedCompactSetting": {
+      "dataRows": 23,
+      "physicalRows": 39,
+      "columns": 8,
+      "mergedAssetRows": 0
+    },
+    "rowsPerAsset": 1,
+    "legacyDetailMergesRemoved": true,
+    "editTargetRowsReused": "5-6",
+    "newSettingsModeUiCreated": false,
+    "detailModeCodeRemoved": true
+  },
+  "settingsDataAndFormattingPreserved": true,
+  "formulaReferences": "OK ('設定'参照)",
+  "diagnostics": {
+    "normal": "問題なし",
+    "duplicateDetected": 1,
+    "blankDetected": 1,
+    "invalidFilenameDetected": true,
+    "invalidSheetNameDetected": true,
+    "readOnly": true,
+    "zeroDefinitionCharacterDetected": true,
+    "clonedCharactersNormalAfterManualEdit": true,
+    "characterMixingDetectedCount": 0,
+    "bodyZeroDetected": true,
+    "headZeroDetected": true,
+    "mixedSettingsDetected": 1,
+    "invalidEditTargetDetected": true,
+    "unregisteredCharacterColumnDetected": true,
+    "hiddenRowsIncluded": true
+  },
+  "layoutUpdate": {
+    "inputValuesAndFormulasPreserved": true,
+    "definitionCountsPreserved": true,
+    "AiAndRenaListsUntouched": true,
+    "unrelatedSheetUntouched": true,
+    "formattingNormalized": true,
+    "validationsNormalized": true,
+    "selectedCharacterPreserved": "Rena"
+  },
+  "completeInitialization": {
+    "exactConfirmationRequired": "初期化",
+    "cancellationAndWrongTextChangeCount": 0,
+    "backupFailurePreventsInitialization": true,
+    "backupName": "退避_設定_20260717_123456_2",
+    "backupNameCollisionNumbered": true,
+    "backupHidden": true,
+    "backupContentFormulaFormatValidationAndDimensionsPreserved": true,
+    "settingsResetToInitialAi23": true,
+    "currentSchemaBuilderUsed": true,
+    "editTargetLabelRestored": "A5:L6",
+    "editTargetInputRestored": "M5:X6",
+    "editTargetInitialValue": "Ai",
+    "editTargetChoices": [
+      "Ai",
+      "Rena",
+      "Narumi",
+      "すべて"
+    ],
+    "topBandValidationCells": [
+      "M5"
+    ],
+    "staleTopBandValidationsRemoved": true,
+    "unrelatedTopBandValuesAndFormulasPreservedOnLayoutUpdate": true,
+    "characterListsAutomaticallyRegenerated": false,
+    "unrelatedSheetUntouched": true,
+    "partialFailureLeavesBackup": true
+  },
+  "legacyCommonList": {
+    "renamedAfterSuccess": "旧_素材リスト",
+    "collisionRenamedAs": "旧_素材リスト_2",
+    "unchangedOnGenerationFailure": true
+  },
+  "settingsConflictSafeStop": true,
+  "disabledOfficialCharacterSheetHiddenAndReused": true,
+  "unrelatedSheetPreserved": true,
+  "frozenColumns": 0,
+  "hiddenExceptionRows": "153-180",
+  "forbiddenLabelsDisplayed": [],
+  "userVisiblePrototypeTerms": 0,
+  "sourceSpreadsheetModified": false,
+  "evidenceKind": "ローカル診断用（実Google Sheetsの証跡ではない）",
+  "sourceHygiene": {
+    "gas": {
+      "conflictMarkers": 0,
+      "trailingWhitespaceLines": 0,
+      "finalNewline": true
+    },
+    "harness": {
+      "conflictMarkers": 0,
+      "trailingWhitespaceLines": 0,
+      "finalNewline": true
+    }
+  },
+  "regressionChecklist": {
+    "01_旧コンパクト保存値から23行": true,
+    "02_旧詳細保存値から23行": true,
+    "03_詳細由来のデータ結合0": true,
+    "04_1素材1行": true,
+    "05_物理39行": true,
+    "06_Aiファイル名23件完全一致": true,
+    "07_Body5_Head18_合計23": true,
+    "08_Default_Smile2_Sad各6": true,
+    "09_UnderWear5件_Underwear0件": true,
+    "10_設定データ書式使用状態を保持": true,
+    "11_正式名移行を維持": true,
+    "12_簡易診断は問題なしかつread_only": true,
+    "13_無関係シートを保持": true,
+    "14_GAS構文検査合格": true,
+    "15_Rena使用中0件シート生成": true,
+    "16_AiからRenaへBody12_Head10_表情3を複製": true,
+    "17_複製だけでは一覧を更新しない": true,
+    "18_動的行追加後もB_C_D_E境界を認識": true,
+    "19_Rena衣装コード変更はRenaだけへ反映": true,
+    "20_Rena表情コード変更はRenaだけへ反映": true,
+    "21_Ai23件に回帰なし": true,
+    "22_キャラクター間混入0件": true,
+    "23_重複_同一_未登録_空欄を安全停止": true,
+    "24_Narumi0件シートの非表示再利用": true,
+    "25_Body0_Head0_設定混入を診断": true,
+    "26_保存失敗時に複製値と追加行を巻き戻す": true,
+    "27_動的行追加後の数式参照を再計算": true,
+    "28_旧共通表情をAi固有として23件維持": true,
+    "29_Ai_Rena_Narumi_すべての表示切替": true,
+    "30_切替前後で値_数式_入力規則_使用状態を保持": true,
+    "31_Rena表示中もAi23_Rena23を生成": true,
+    "32_非表示定義を診断_重複検査": true,
+    "33_動的行を含むキャラクター列プルダウン": true,
+    "34_Aコード変更で候補更新_無効選択はすべて": true,
+    "35_レイアウト更新でA_F値と一覧を保持": true,
+    "36_誤確認文字列は変更0": true,
+    "37_退避失敗時は初期化0": true,
+    "38_退避成功後だけ設定を初期化": true,
+    "39_退避名衝突を連番化して非表示": true,
+    "40_初期化途中失敗で退避を保持": true,
+    "41_Body_Head_表情_目パチ_キャラクター行を追加": true,
+    "42_空き枠を優先して不足時だけ2行拡張": true,
+    "43_選択キャラクターを追加行へ自動設定": true,
+    "44_すべて選択中のキャラクター別追加を安全停止": true,
+    "45_追加後もAi既存23件を完全維持": true,
+    "46_追加Body1件だけを24件目として生成": true,
+    "47_最終ファイル名完全一致で1件除外": true,
+    "48_似た別名は除外せず保持": true,
+    "49_除外無効化で23件へ復元": true,
+    "50_除外異常と未一致を診断": true,
+    "51_A_F全追加経路で空き枠外を変更しない": true,
+    "52_A_F全追加経路で満杯時は2物理行だけ挿入": true,
+    "53_満杯時も後続内容と書式を再生成しない": true,
+    "54_通常追加から設定全体更新を呼ばない": true,
+    "55_追加メニューのflushは末尾1回": true,
+    "56_個別除外の入力規則も対象1行だけ更新": true,
+    "57_未選択とすべてで設定M5へ誘導": true,
+    "58_局所更新後もAi23件_Rena定義_無関係シートを保持": true,
+    "59_完全初期化後に編集対象ラベルをA5_L6へ復元": true,
+    "60_完全初期化後に選択欄をM5_X6へ復元": true,
+    "61_完全初期化後の編集対象初期値はAi": true,
+    "62_上部5_6行の入力規則はM5だけ": true,
+    "63_上部の不要入力規則を除去し値と数式は保持": true,
+    "64_未選択_すべて_未登録でalertとtoastを表示": true,
+    "65_警告後に設定M5を選択し変更0件": true,
+    "66_初期化回帰修正後も通常追加の局所性能を維持": true
+  }
+}

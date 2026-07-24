@@ -1,0 +1,12 @@
+{
+  "calls": {
+    "range": 19,
+    "read": 18,
+    "validationSet": 1,
+    "visibility": 1,
+    "value": 5
+  },
+  "totalCalls": 44,
+  "touchedCells": 5,
+  "maxMutationCells": 128
+}
