@@ -5,8 +5,9 @@
 - タスク: migration merge fix候補を親にした表示調整の分離後継候補
 - branch: `codex/designer-ledger-display-polish-candidate`
 - implementation/base HEAD: `2941706de6030e991772b2a9c80422ef70234606`
-- final HEAD: `2941706de6030e991772b2a9c80422ef70234606`
-- commit / push / PR / main統合: 未実施（今回の禁止事項どおり）
+- final implementation commit: `fdddd4fc0ebb99e90f60c69df04e1ca658a9b8a8`
+- remote branch: `origin/codex/designer-ledger-display-polish-candidate`
+- commit / push: 実施済み。PR / main・master統合: 未実施
 - 正式正本への統合: 未実施
 - 実Google Sheets: 未操作・未確認
 
@@ -29,6 +30,8 @@
 成果物ルートは`outputs/gas_designer_ledger_display_polish_candidate/`。主要成果物は`全検証結果.json`、`display_polish_verification.json`、文言・列グリッド・表示更新・migration結合検査性能のreadback、4枚の新しい視覚証跡、`実Google Sheets_最終受入手順.md`、`次工程_単一Prompt.md`である。
 
 次工程は検証用Google Sheetsコピーでの実機受入である。旧schemaコピーでは失敗済み一時シートを残したまま「本番初期値へ移行」を1回実行し、所要時間と正式切替を確認する。production schemaでは「表示シートを更新」を1回実行し、設定・定義・一覧・個別対応・退避枚数が不変で、「使い方」と「差分確認」だけが更新されることを確認する。合格前に正本化、main統合、失敗資産の削除を行わない。
+
+remote handoffでは候補・検証・成果物・引継ぎ文書の全401ファイルを上記implementation commitへ収録した。Author / Committerは`YuShimoji / 160492991+YuShimoji@users.noreply.github.com`、強い秘密情報パターン0件、削除0件。既定branch`master`、repository visibility、origin URLは変更していない。この段落を収録する文書commitの最終SHAとremote parityは完了報告で確定する。
 
 ## 現在の作業単位: migration merge fix後継候補
 

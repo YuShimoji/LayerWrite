@@ -141,6 +141,8 @@ migration、本番seed、命名、差分判定、参照共有、recovery UXの�
 
 証跡は`outputs/gas_designer_ledger_display_polish_candidate/`にあります。`display_polish_verification.json`、文言・列グリッド・表示更新不変範囲・migration結合検査性能のreadback、4枚の視覚証跡、実機受入手順、次工程へ渡す単一Promptを含みます。
 
+全候補・検証・成果物はfeature branch `codex/designer-ledger-display-polish-candidate`へ反映した。実装commitは`fdddd4fc0ebb99e90f60c69df04e1ca658a9b8a8`。既定branch`master`への直接push、PR、repository設定変更、正式正本化、実Google Sheets操作は行っていない。最終の文書commitとremote parityは完了報告のSHAを正とする。
+
 ## 基線に含まれる完成済み範囲
 
 - 正式シート名は `設定` と `素材リスト_{キャラクターコード}`。
