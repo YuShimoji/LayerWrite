@@ -1,0 +1,257 @@
+{
+  "gasSyntax": "OK (vm.Script)",
+  "candidateStatus": "冪等一括登録の分離後継候補（実Google Sheets未確認・正本未統合）",
+  "evidenceKind": "ローカルAPI忠実モック（実Google Sheets未確認）",
+  "separationHashes": {
+    "baselineGas": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\src\\character_asset_sheet_preview.gs",
+      "sha256AtWorkStart": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+      "sha256AtVerification": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+      "unchanged": true
+    },
+    "baselineHarness": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\tests\\test_and_render.cjs",
+      "sha256AtWorkStart": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+      "sha256AtVerification": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+      "unchanged": true
+    },
+    "parentDirectAddCandidate": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\direct-add\\character_asset_sheet_direct_add_candidate.gs",
+      "sha256Expected": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF",
+      "sha256AtVerification": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF",
+      "unchanged": true
+    },
+    "parentBulkCandidate": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\bulk-definition\\character_asset_sheet_bulk_definition_candidate.gs",
+      "sha256Expected": "070E965D5FA35E498AAA043341503781EA71CF7F5D8CBAE3EF34E65CFAB4945B",
+      "sha256AtVerification": "070E965D5FA35E498AAA043341503781EA71CF7F5D8CBAE3EF34E65CFAB4945B",
+      "unchanged": true
+    },
+    "candidateGas": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\idempotent-bulk\\character_asset_sheet_idempotent_bulk_candidate.gs",
+      "sha256": "71874DCA9C1AF58266FAE1B836B57D80FA09BEE7E9AE9F192759AC3DA88FD42E"
+    },
+    "candidateHarness": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\tests\\test_and_render_idempotent_bulk_candidate.cjs",
+      "sha256": "9D892952ABBC9D770B1EE1933BEF07736D99E445AD3F8E3F9B9C237CDD4C50EC"
+    }
+  },
+  "idempotentBulkImport": {
+    "status": "冪等一括登録の分離後継候補だけに実装・実Google Sheets未確認",
+    "logicalKeys": {
+      "expressions": "キャラクターコード＋出力コード",
+      "body": "キャラクターコード＋衣装コード＋耐久＋下着＋Wet",
+      "head": "キャラクターコード＋Headセットコード＋Wet",
+      "blinks": "出力番号",
+      "characters": "出力コード"
+    },
+    "aiFirstThirty": {
+      "inputCount": 30,
+      "newCount": 27,
+      "reactivatedCount": 0,
+      "completedCount": 0,
+      "existingCount": 3,
+      "errorCount": 0,
+      "summaryText": "入力30件：新規27、再有効化0、補完0、既存3、エラー0",
+      "insertionCalls": 1,
+      "insertedLogicalRows": 6,
+      "valueWriteCalls": 1,
+      "generatedAssetsAfterManualRegeneration": 185,
+      "originalAiNamesPreserved": "23/23"
+    },
+    "aiRerunThirty": {
+      "inputCount": 30,
+      "newCount": 0,
+      "reactivatedCount": 0,
+      "completedCount": 0,
+      "existingCount": 30,
+      "errorCount": 0,
+      "summaryText": "入力30件：新規0、再有効化0、補完0、既存30、エラー0",
+      "insertionCalls": 0,
+      "valueWriteCalls": 0,
+      "measuredValueMutationCalls": 0,
+      "measuredStructureCalls": 0
+    },
+    "reactivation": {
+      "reactivatedCount": 1,
+      "existingCount": 29,
+      "insertionCalls": 0,
+      "valueWriteCalls": 1
+    },
+    "dormantRowReuse": {
+      "originalRow": 97,
+      "reusedRow": 97,
+      "newCount": 0,
+      "completedCount": 1,
+      "insertionCalls": 0,
+      "duplicateRowsAfter": 1,
+      "referencePreserved": "DormantOnly",
+      "outputCompleted": "DormantOnly",
+      "characterCompleted": "Ai",
+      "enabled": true
+    },
+    "conflicts": {
+      "explicitNonEmptyMismatchChanges": 0,
+      "normalizedBatchDuplicateChanges": 0,
+      "ambiguousDormantRowsChanges": 0,
+      "partialSuccessReturned": false
+    },
+    "characters": {
+      "Ai": 30,
+      "Rena": 30,
+      "Narumi": 30,
+      "crossContamination": 0,
+      "disabledCharacterNotice": true
+    },
+    "otherSections": {
+      "body": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 14
+      },
+      "head": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 14
+      },
+      "blinks": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 1,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 4
+      },
+      "characters": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 1,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 4
+      }
+    },
+    "performanceDifference": {
+      "firstThirty": {
+        "serviceCalls": 261,
+        "valueWriteCalls": 1,
+        "insertionCalls": 1
+      },
+      "identicalRerunThirty": {
+        "serviceCalls": 22,
+        "valueWriteCalls": 0,
+        "insertionCalls": 0
+      },
+      "wholeLayoutRedrawCalls": 0
+    }
+  },
+  "requiredRegression": {
+    "Ai": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    },
+    "exactAiNames": "23/23",
+    "expressionCounts": {
+      "Default": 6,
+      "Smile2": 6,
+      "Sad": 6
+    },
+    "officialUnderWearCount": 5,
+    "wrongTokens": {
+      "Smile": 0,
+      "Underwear": 0
+    },
+    "directFileAddition": {
+      "before": 23,
+      "enabled": 24,
+      "disabled": 23
+    },
+    "diagnosticsReadOnly": true,
+    "rangeListSetDataValidationSourceCalls": 0,
+    "rangeListSetDataValidationMockImplementations": 0,
+    "unrelatedSheetChanges": 0
+  },
+  "focusedChecks": {
+    "06_Aiファイル名23件完全一致": true,
+    "07_Body5_Head18_合計23": true,
+    "08_Default_Smile2_Sad各6": true,
+    "09_UnderWear5件_Underwear0件": true,
+    "12_簡易診断は問題なしかつread_only": true,
+    "14_GAS構文検査合格": true,
+    "78_RangeList_setDataValidation正本0件": true,
+    "79_RangeList_setDataValidationモック実装0件": true,
+    "80_RangeList誤用の負例はTypeError": true,
+    "88_初期セットアップ後Ai正式名23件完全一致": true,
+    "99_直接追加前Ai23件": true,
+    "100_直接追加有効化後Ai24件": true,
+    "101_直接追加無効化後Ai23件": true,
+    "109_直接追加と除外の矛盾を診断": true,
+    "110_直接追加診断はread_only": true,
+    "116_旧1件追加を通常メニューから除去": true,
+    "117_HtmlService内蔵モーダルで別HTML不要": true,
+    "118_表情1列リスト貼付とTSV貼付を両対応": true,
+    "123_不正1行を含むバッチは変更0": true,
+    "125_すべて選択時は変更0で編集対象要求": true,
+    "127_一括追加後も一覧は自動再生成しない": true,
+    "130_Anger全角2をAnger2へ正規化": true,
+    "131_保存途中失敗は値と挿入行を巻き戻す": true,
+    "133_一括追加から背景_罫線_全体clear呼出し0": true,
+    "134_直接追加23_24_23回帰を維持": true,
+    "136_親一括登録候補SHA256は不変": true,
+    "137_Aiへ同じ30件を派生27件なしで適用": true,
+    "138_Ai30件初回の内訳合計30": true,
+    "139_Ai同一30件再実行は既存30": true,
+    "140_同一30件再実行の値変更_行挿入0": true,
+    "141_無効表情1件だけを再有効化": true,
+    "142_休眠表情行を一意補完して重複0": true,
+    "143_非空値競合は全件変更0": true,
+    "144_一意に選べない休眠行は全件変更0": true,
+    "145_Renaへ同じ30件を適用してAi混入0": true,
+    "146_Narumiへ同じ30件を適用": true,
+    "147_正規化後バッチ重複を変更前検出": true,
+    "148_Anger全角2で意図しない既存上書き0": true,
+    "149_Body_Head_目パチ_キャラクター再実行は既存扱い": true,
+    "150_Ai30件後も旧正式名23_23を保持": true,
+    "151_再利用後もRangeList_setDataValidation0": true,
+    "152_無関係シート変更0": true,
+    "153_旧1件追加を通常メニューへ戻していない": true,
+    "154_使用OFFとHead0の依頼用ボード阻害を通知": true,
+    "155_基線_直接追加_一括候補の3系統不変": true,
+    "156_Ai依頼用ボード185名は全件一意かつ有効PNG名": true
+  },
+  "totals": {
+    "passed": 46,
+    "total": 46
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "baselineGas": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\src\\character_asset_sheet_preview.gs",
+    "sha256AtWorkStart": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+    "sha256AtVerification": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+    "unchanged": true
+  },
+  "baselineHarness": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\tests\\test_and_render.cjs",
+    "sha256AtWorkStart": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+    "sha256AtVerification": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+    "unchanged": true
+  },
+  "parentDirectAddCandidate": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\direct-add\\character_asset_sheet_direct_add_candidate.gs",
+    "sha256Expected": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF",
+    "sha256AtVerification": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF",
+    "unchanged": true
+  },
+  "parentBulkCandidate": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\bulk-definition\\character_asset_sheet_bulk_definition_candidate.gs",
+    "sha256Expected": "070E965D5FA35E498AAA043341503781EA71CF7F5D8CBAE3EF34E65CFAB4945B",
+    "sha256AtVerification": "070E965D5FA35E498AAA043341503781EA71CF7F5D8CBAE3EF34E65CFAB4945B",
+    "unchanged": true
+  },
+  "parentIdempotentCandidate": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\idempotent-bulk\\character_asset_sheet_idempotent_bulk_candidate.gs",
+    "sha256Expected": "71874DCA9C1AF58266FAE1B836B57D80FA09BEE7E9AE9F192759AC3DA88FD42E",
+    "sha256AtVerification": "71874DCA9C1AF58266FAE1B836B57D80FA09BEE7E9AE9F192759AC3DA88FD42E",
+    "unchanged": true
+  },
+  "candidateGas": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\designer-ledger\\character_asset_sheet_designer_ledger_candidate.gs",
+    "sha256": "4599A8D91B4254CB3A7BAB65D1A0EAB861775E01BC379B6997E971FFA4B8BBF0"
+  },
+  "candidateHarness": {
+    "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\tests\\test_and_render_designer_ledger_candidate.cjs",
+    "sha256": "97676CDE2FB0F926B1D83E5DD3AF2280F7FF47120DA1806A1438A9893322D9AE"
+  }
+}

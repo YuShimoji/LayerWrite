@@ -1,0 +1,91 @@
+{
+  "evidenceKind": "ローカルモック比較（実Google Sheetsの秒数保証ではない）",
+  "blankSlotReuse": {
+    "beforeFullRedraw": {
+      "medianMs": 33.547,
+      "serviceCalls": 5731,
+      "callsByType": {
+        "range": 904,
+        "read": 403,
+        "value": 38,
+        "columnWidth": 1,
+        "rowHeight": 1,
+        "setBackground": 391,
+        "formatOther": 2697,
+        "merge": 780,
+        "setBorder": 390,
+        "visibility": 54,
+        "validationClear": 2,
+        "validationSet": 65,
+        "rangeList": 3,
+        "rangeListGetRanges": 2
+      },
+      "touchedCells": 12160,
+      "maxMutationCells": 12160
+    },
+    "afterLocalizedUpdate": {
+      "medianMs": 1.071,
+      "serviceCalls": 14,
+      "callsByType": {
+        "range": 6,
+        "read": 5,
+        "value": 1,
+        "validationSet": 1,
+        "visibility": 1
+      },
+      "touchedCells": 1,
+      "maxMutationCells": 128
+    }
+  },
+  "twoPhysicalRowInsertion": {
+    "beforeFullRedraw": {
+      "medianMs": 40.469,
+      "serviceCalls": 5855,
+      "callsByType": {
+        "range": 929,
+        "read": 420,
+        "structure": 1,
+        "value": 40,
+        "columnWidth": 1,
+        "rowHeight": 1,
+        "setBackground": 398,
+        "formatOther": 2746,
+        "merge": 794,
+        "setBorder": 397,
+        "visibility": 55,
+        "validationClear": 2,
+        "validationSet": 66,
+        "rangeList": 3,
+        "rangeListGetRanges": 2
+      },
+      "touchedCells": 12288,
+      "maxMutationCells": 12288
+    },
+    "afterLocalizedUpdate": {
+      "medianMs": 7.154,
+      "serviceCalls": 40,
+      "callsByType": {
+        "range": 17,
+        "read": 5,
+        "structure": 1,
+        "merge": 8,
+        "copyFormat": 1,
+        "copyValidation": 1,
+        "rowHeight": 2,
+        "value": 3,
+        "validationSet": 1,
+        "visibility": 1
+      },
+      "touchedCells": 118,
+      "maxMutationCells": 128
+    }
+  },
+  "codePathAudit": {
+    "wholeLayoutUpdateCallsPerAdd": 0,
+    "flushCallsInPureAdd": 0,
+    "flushCallsInMenuOperation": 1,
+    "wideCellByCellFormattingLoop": false,
+    "blankReuseMaximumUpdate": "既存2物理行のアンカー値・必要な入力規則・表示状態のみ",
+    "insertionMaximumUpdate": "新規2物理行×対象セクション幅（Bodyは59列）"
+  }
+}

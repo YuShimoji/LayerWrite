@@ -1,0 +1,345 @@
+{
+  "evidenceKind": "ローカルAPI忠実モック（実Google Sheets未確認）",
+  "schemaVersion": {
+    "key": "designer_ledger_schema_version",
+    "fresh": "production_seed_v1",
+    "parentBefore": "designer_ledger_v1",
+    "legacyBefore": "legacy_minimal_v1",
+    "after": "production_seed_v1"
+  },
+  "freshSetup": {
+    "body": 54,
+    "head": 2376,
+    "total": 2430,
+    "lists": [
+      "素材リスト_Ai",
+      "素材リスト_Rena",
+      "素材リスト_Narumi"
+    ]
+  },
+  "parentMigration": {
+    "migrated": true,
+    "reason": "success",
+    "schemaBefore": "designer_ledger_v1",
+    "schemaAfter": "production_seed_v1",
+    "summary": {
+      "new": 146,
+      "existing": 16,
+      "completed": 0,
+      "existingOff": 2,
+      "customPreserved": 17,
+      "conflicts": 0,
+      "valueChanges": 0,
+      "insertedRows": 233
+    },
+    "backupName": "退避_設定_20260730_090000",
+    "backupNames": [
+      "退避_設定_20260730_090000"
+    ],
+    "archivedSheets": [
+      "退避_移行前_20260730_090000_設定",
+      "退避_移行前_20260730_090000_使い方",
+      "退避_移行前_20260730_090000_命名ルール",
+      "退避_移行前_20260730_090000_差分確認",
+      "退避_移行前_20260730_090000_素材リスト_Ai"
+    ],
+    "generatedLists": [
+      "素材リスト_Ai"
+    ],
+    "diagnostics": {
+      "ok": true,
+      "issues": [],
+      "bodyCount": 18,
+      "headCount": 792,
+      "directCount": 0,
+      "totalCount": 810
+    },
+    "coverage": {
+      "ok": true,
+      "missing": {
+        "characters": [],
+        "bodyStates": [],
+        "headStates": [],
+        "expressions": [],
+        "blinks": []
+      },
+      "directAuthority": {
+        "characters": 3,
+        "expressionUnique": 30,
+        "expressionDefinitions": 66,
+        "outfitUnique": 19,
+        "characterOutfitPairs": 27,
+        "wetOutfitPairs": 9
+      },
+      "derivedBaseline": {
+        "body": 54,
+        "head": 2376,
+        "logicalTotal": 2430,
+        "physicalTotal": 2034,
+        "sharedReferences": 396
+      }
+    },
+    "assetCount": 810,
+    "selectedCharacter": "Ai"
+  },
+  "legacyMigration": {
+    "migrated": true,
+    "reason": "success",
+    "schemaBefore": "legacy_minimal_v1",
+    "schemaAfter": "production_seed_v1",
+    "summary": {
+      "new": 146,
+      "existing": 16,
+      "completed": 0,
+      "existingOff": 2,
+      "customPreserved": 17,
+      "conflicts": 0,
+      "valueChanges": 0,
+      "insertedRows": 233
+    },
+    "backupName": "退避_設定_20260730_090100",
+    "backupNames": [
+      "退避_設定_20260730_090100"
+    ],
+    "archivedSheets": [
+      "退避_移行前_20260730_090100_設定",
+      "退避_移行前_20260730_090100_素材リスト_Ai"
+    ],
+    "generatedLists": [
+      "素材リスト_Ai"
+    ],
+    "diagnostics": {
+      "ok": true,
+      "issues": [],
+      "bodyCount": 18,
+      "headCount": 792,
+      "directCount": 0,
+      "totalCount": 810
+    },
+    "coverage": {
+      "ok": true,
+      "missing": {
+        "characters": [],
+        "bodyStates": [],
+        "headStates": [],
+        "expressions": [],
+        "blinks": []
+      },
+      "directAuthority": {
+        "characters": 3,
+        "expressionUnique": 30,
+        "expressionDefinitions": 66,
+        "outfitUnique": 19,
+        "characterOutfitPairs": 27,
+        "wetOutfitPairs": 9
+      },
+      "derivedBaseline": {
+        "body": 54,
+        "head": 2376,
+        "logicalTotal": 2430,
+        "physicalTotal": 2034,
+        "sharedReferences": 396
+      }
+    },
+    "assetCount": 810,
+    "selectedCharacter": "Ai"
+  },
+  "customPreservation": {
+    "summary": {
+      "new": 146,
+      "existing": 16,
+      "completed": 0,
+      "existingOff": 3,
+      "customPreserved": 23,
+      "conflicts": 0,
+      "valueChanges": 0,
+      "insertedRows": 241
+    },
+    "characters": [
+      "Ai",
+      "Rena",
+      "Narumi",
+      "Mio"
+    ],
+    "exceptions": [
+      "直接追加",
+      "除外"
+    ],
+    "namingRules": {
+      "body": [
+        "Costume",
+        "Character",
+        "Durability",
+        "UnderWear",
+        "Wet"
+      ],
+      "head": [
+        "Expression",
+        "Character",
+        "HeadSet",
+        "Blink",
+        "Wet"
+      ]
+    }
+  },
+  "conflictStop": {
+    "reason": "conflict",
+    "conflicts": [
+      "表情参照名「Ai|通常」の出力コードが競合：DefaultConflict／Default"
+    ],
+    "officialSettingsChanged": false,
+    "officialListChanged": false,
+    "backupNames": [
+      "退避_設定_20260730_090400"
+    ]
+  },
+  "rollback": {
+    "after-backup": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 0,
+      "temporarySheetsHidden": true
+    },
+    "temporary-settings": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 1,
+      "temporarySheetsHidden": true
+    },
+    "temporary-guide-draw": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 2,
+      "temporarySheetsHidden": true
+    },
+    "temporary-guide": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 2,
+      "temporarySheetsHidden": true
+    },
+    "temporary-lists": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 5,
+      "temporarySheetsHidden": true
+    },
+    "name-switch": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 5,
+      "temporarySheetsHidden": true
+    }
+  },
+  "idempotentRerun": {
+    "migrated": false,
+    "reason": "already-current",
+    "schemaBefore": "production_seed_v1",
+    "schemaAfter": "production_seed_v1",
+    "summary": {
+      "new": 0,
+      "existing": 162,
+      "completed": 0,
+      "existingOff": 106,
+      "customPreserved": 17,
+      "conflicts": [],
+      "valueChanges": 0,
+      "insertedRows": 0
+    },
+    "generatedLists": [],
+    "diagnostics": {
+      "ok": true,
+      "issues": [],
+      "bodyCount": 18,
+      "headCount": 792,
+      "directCount": 0,
+      "totalCount": 810
+    }
+  },
+  "productionRepair": {
+    "insertedRows": 172,
+    "insertedBySection": {
+      "expressions": 84,
+      "head": 44,
+      "body": 44
+    },
+    "fullDrawPasses": 0,
+    "fullSheetClearCalls": 0
+  },
+  "reset": {
+    "preservedExceptions": 2,
+    "clearedExceptions": 0,
+    "listRedraws": 0
+  },
+  "authorityBoundary": {
+    "ok": true,
+    "missing": {
+      "characters": [],
+      "bodyStates": [],
+      "headStates": [],
+      "expressions": [],
+      "blinks": []
+    },
+    "directAuthority": {
+      "characters": 3,
+      "expressionUnique": 30,
+      "expressionDefinitions": 66,
+      "outfitUnique": 19,
+      "characterOutfitPairs": 27,
+      "wetOutfitPairs": 9
+    },
+    "derivedBaseline": {
+      "body": 54,
+      "head": 2376,
+      "logicalTotal": 2430,
+      "physicalTotal": 2034,
+      "sharedReferences": 396
+    }
+  },
+  "documentLock": {
+    "attempts": 21,
+    "acquisitions": 21,
+    "releases": 21,
+    "held": false
+  },
+  "checks": {
+    "001_fresh_setup_schema_version": true,
+    "002_fresh_setup_3lists": true,
+    "003_parent_candidate_migration": true,
+    "004_legacy_minimal_migration": true,
+    "005_capacity_auto_expand": true,
+    "006_custom_character_preserved": true,
+    "007_custom_body_head_expression_preserved": true,
+    "008_direct_and_exclusion_preserved": true,
+    "009_existing_off_preserved": true,
+    "010_naming_order_preserved": true,
+    "011_conflict_stops_without_official_change": true,
+    "012_rollback_after_backup": true,
+    "013_rollback_temporary_settings": true,
+    "014_rollback_temporary_lists": true,
+    "015_rollback_name_switch": true,
+    "016_idempotent_rerun_change0": true,
+    "017_repair_routes_legacy_to_migration": true,
+    "018_existing_production_repair": true,
+    "019_repair_no_full_clear": true,
+    "020_reset_preserve_or_clear": true,
+    "021_document_lock_balanced": true,
+    "022_direct_authority_counts": true,
+    "023_derived_counts_separated": true,
+    "024_parent_production_seed_sha_unchanged": true,
+    "025_parent_designer_sha_unchanged": true,
+    "026_no_manual_delete_guidance": true,
+    "027_range_list_contract": true,
+    "028_source_hygiene": true
+  },
+  "totals": {
+    "passed": 28,
+    "total": 28
+  }
+}

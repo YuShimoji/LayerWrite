@@ -1,0 +1,191 @@
+# CONTINUATION
+
+## 現在の作業単位: display polish後継候補
+
+- タスク: migration merge fix候補を親にした表示調整の分離後継候補
+- branch: `codex/designer-ledger-display-polish-candidate`
+- implementation/base HEAD: `2941706de6030e991772b2a9c80422ef70234606`
+- final HEAD: `2941706de6030e991772b2a9c80422ef70234606`
+- commit / push / PR / main統合: 未実施（今回の禁止事項どおり）
+- 正式正本への統合: 未実施
+- 実Google Sheets: 未操作・未確認
+
+| 区分 | ファイル | SHA-256 |
+| --- | --- | --- |
+| display polish後継候補 GAS | `candidates/designer-ledger-display-polish/character_asset_sheet_designer_ledger_display_polish_candidate.gs` | `8A0EC71CD2C033A3F4D7F2C5A77AA415B9AE0125A41E29B82FFFA651C954B856` |
+| display polishローカル検証 | `tests/test_and_render_designer_ledger_display_polish_candidate.cjs` | `14C15641C5DF46F9D13F594ACFAF22069039F7173886AA21E4CF900D87DE5CBF` |
+| 親・migration merge fix候補 GAS | `candidates/designer-ledger-migration-merge-fix/character_asset_sheet_designer_ledger_migration_merge_fix_candidate.gs` | `5DA1A3317CFCBD24D70B627743F3729D814D3ED9B4D37B95F6EDBA5A7A9CFDB1`（不変） |
+
+「使い方」は、冒頭を「設定した定義からファイル名一覧を生成します。書き出し時は『最終ファイル名』列を使用してください。」へ整理した。見出しは基本操作／操作一覧／シート構成／運用上の注意へ、4ステップは対象を選択／定義を入力／一覧を更新／ファイル名をコピーへ変更した。Drive・実PNGを確認する機能ではない注意、移行、2種類のreset、schema別repairの案内は保持している。
+
+「差分確認」は左A～E、右H～Lの固定グリッドとし、Body・Head・表情のAi／Rena／Narumiを各1物理列・150pxへ統一した。表示名は240px、判定は190px、パネル間は100pxで独立させ、下段集計や長文fixtureの描画前後でキャラクター列幅が変わらないことをピクセル値で確認した。2×2配置、色、●／◆／×／－、差分判定と詳細一覧は変更していない。
+
+既存production schemaへ初期化・再移行なしで反映できる「素材管理 → 表示シートを更新」を追加した。非表示一時シートで「使い方」「差分確認」を構築・結合診断し、2枚とも完成後にだけ正式名へ切り替える。設定、Body／Head／表情定義、使用ON/OFF、直接追加・除外、命名ルール、素材リスト、無関係シート、退避枚数は変更0。正式名切替時の疑似障害では旧2枚を復元した。legacy schemaは変更0で本番初期値移行へ案内する。
+
+実Google Sheetsで移行が長時間完了しなかった原因候補として、親候補の結合直前検査が結合ごとに`getMergedRanges()`を呼ぶ経路も局所修正した。交差判定をメモリ上の結合計画へ移し、完成後の実シート監査は維持した。AiのみONの旧台帳fixtureでは結合範囲読取の従来リスク895回に対し、シート単位5回だった。これはローカルAPI忠実モックの回数であり、実Google Sheetsの所要時間は未確認である。
+
+ローカル検証は親系統285/285とdisplay polish focused 24/24、合計309/309が合格した。全管理シートの結合交差0、移行完走、temporary-build原子性、表示更新の成功・rollback、文言、列幅、seed・命名・差分・共有・recovery UX不変、`RangeList.setDataValidation()` 0件、GAS構文、source hygieneを確認した。4枚の新しいローカル画像も目視し、均等幅、2×2配置、見出し、文字切れの増加がないことを確認した。
+
+成果物ルートは`outputs/gas_designer_ledger_display_polish_candidate/`。主要成果物は`全検証結果.json`、`display_polish_verification.json`、文言・列グリッド・表示更新・migration結合検査性能のreadback、4枚の新しい視覚証跡、`実Google Sheets_最終受入手順.md`、`次工程_単一Prompt.md`である。
+
+次工程は検証用Google Sheetsコピーでの実機受入である。旧schemaコピーでは失敗済み一時シートを残したまま「本番初期値へ移行」を1回実行し、所要時間と正式切替を確認する。production schemaでは「表示シートを更新」を1回実行し、設定・定義・一覧・個別対応・退避枚数が不変で、「使い方」と「差分確認」だけが更新されることを確認する。合格前に正本化、main統合、失敗資産の削除を行わない。
+
+## 現在の作業単位: migration merge fix後継候補
+
+- タスク: recovery UX候補を親にしたmigration merge fix分離後継候補
+- branch: `codex/designer-ledger-migration-merge-fix-candidate`
+- implementation/base HEAD: `2941706de6030e991772b2a9c80422ef70234606`
+- final HEAD: `2941706de6030e991772b2a9c80422ef70234606`
+- commit / push / PR / main統合: 未実施（今回の禁止事項どおり）
+- 正式正本への統合: 未実施
+- 実Google Sheets: 未操作・未確認
+
+| 区分 | ファイル | SHA-256 |
+| --- | --- | --- |
+| migration merge fix後継候補 GAS | `candidates/designer-ledger-migration-merge-fix/character_asset_sheet_designer_ledger_migration_merge_fix_candidate.gs` | `5DA1A3317CFCBD24D70B627743F3729D814D3ED9B4D37B95F6EDBA5A7A9CFDB1` |
+| migration merge fixローカル検証 | `tests/test_and_render_designer_ledger_migration_merge_fix_candidate.cjs` | `C249E328ECFD54B2DD01017A88514F8DFD66F3903A45C84E65CBA448230DE703` |
+| 親・recovery UX候補 GAS | `candidates/designer-ledger-recovery-ux/character_asset_sheet_designer_ledger_recovery_ux_candidate.gs` | `F5BF8F83256C874C3E3F5CF0602D92FBB94EB08CEF6D7C4C6949943E86095CA6`（不変） |
+
+障害の直接原因は、「使い方」の用途別手引きが13項目へ増え、末尾結合が`A55:B57`／`C55:F57`／`G55:H57`まで伸びた一方、後続の「シートの役割」が固定`A57:H58`のままだったことにある。実Google Sheetsでは非同一結合範囲の部分交差となるが、旧モックが許容していたため265件のローカル検証で見逃していた。
+
+後継候補では、用途別手引き、シートの役割、重要な注意と後続余白を1本のレイアウトカーソルから計算する。13用途では用途終了57／役割開始60／注意開始72、14用途では60／63／75、12用途では54／57／69となり、固定57行への依存はない。結合計画確定時と結合直前の双方で非同一範囲の交差を検査し、広範囲の`breakApart()`で隠さない。
+
+モックの`merge()`は非同一の既存結合と1セルでも交差すれば例外にし、`breakApart()`も結合範囲の一部だけを選んだ解除を拒否する。修正前計画は交差3件・例外、修正後は「使い方」65結合を含む全管理7シートで交差0件だった。
+
+temporary-buildは一時「使い方」を描画前から非表示にし、全一時シートが完成して内部検査を通るまで正式名へ切り替えない。使い方描画途中／完了直後の疑似障害では正式設定・一覧・直接追加・除外が不変で、今回作成した2枚だけを非表示の失敗資産へ隔離した。過去の失敗シート、退避、無関係シートは保持した。
+
+ローカル検証は親系統の既存265/265と今回focused 20/20、合計285/285が合格した。GAS構文、結合交差、移行完走・冪等再実行、rollback、親SHA、本番seed・命名・差分・共有・recovery UX、`RangeList.setDataValidation()` 0件、無関係シート不変、source hygieneを確認した。ローカル互換モックの合格は実Google Sheets受入済みを意味しない。
+
+成果物ルートは`outputs/gas_designer_ledger_migration_merge_fix_candidate/`。主要成果物は`全検証結果.json`、`migration_merge_fix_verification.json`、4本のreadback、修正済みGAS・検証コード、`実Google Sheets_最終受入手順.md`、`次工程_単一Prompt.md`である。
+
+次工程は、正式「設定」とAi 23件一覧を残した検証用Google Sheetsコピーへ後継GASを反映し、「本番初期値へ移行」を1回実行する実機受入である。成功前に失敗済み一時シートを削除しない。成功後も整理対象を判定するだけに留め、退避シートは削除しない。
+
+## 親recovery UX候補までの記録
+
+- タスク: schema migration候補を親にした recovery UX 後継候補
+- branch: `codex/designer-ledger-recovery-ux-candidate`
+- implementation/base HEAD: `2941706de6030e991772b2a9c80422ef70234606`
+- final HEAD: `2941706de6030e991772b2a9c80422ef70234606`
+- commit / push / PR: 未実施（今回の禁止事項どおり）
+- 正式正本への統合: 未実施
+- 実 Google Sheets: 未操作・未確認
+
+## 対象と確定 SHA-256
+
+| 区分 | ファイル | SHA-256 |
+| --- | --- | --- |
+| recovery UX後継候補 GAS | `candidates/designer-ledger-recovery-ux/character_asset_sheet_designer_ledger_recovery_ux_candidate.gs` | `F5BF8F83256C874C3E3F5CF0602D92FBB94EB08CEF6D7C4C6949943E86095CA6` |
+| recovery UXローカル検証 | `tests/test_and_render_designer_ledger_recovery_ux_candidate.cjs` | `14A0E6B19A95CF85B3C4BC7CD17E38F70FEB434028ADF752EE5DC185E73A902A` |
+| 親・schema migration候補 GAS | `candidates/designer-ledger-production-seed-migration/character_asset_sheet_designer_ledger_production_seed_migration_candidate.gs` | `70A5B3E1CC22224DD9EBA7CB58B943127DA3C7A673A0971C4E9A976C13AD7F87` |
+| 親・schema migration検証 | `tests/test_and_render_designer_ledger_production_seed_migration_candidate.cjs` | `61B81A22E7F690850E92D27414F74B45F658D896844FC124E80A79ABC765B255` |
+| 親・本番seed候補 GAS | `candidates/designer-ledger-production-seed/character_asset_sheet_designer_ledger_production_seed_candidate.gs` | `C1A69E8C8921CAEB8B9E98FB763CFA2A375C9E2C331EED02B66912989AD1BB12` |
+| 親・designer-ledger候補 GAS | `candidates/designer-ledger/character_asset_sheet_designer_ledger_candidate.gs` | `4599A8D91B4254CB3A7BAB65D1A0EAB861775E01BC379B6997E971FFA4B8BBF0` |
+
+親migration候補とその検証を含む親系統は変更していない。
+
+## 実装済みの判断と挙動
+
+- `designer_ledger_schema_version` を Developer Metadata に保存し、legacy minimal / designer-ledger / production-seed / unknown・破損 schema を区別する。
+- 空の台帳だけを「初期セットアップ」の対象にし、既存の管理シートがある台帳は削除を求めず「本番初期値へ移行」へ案内する。
+- 移行は Document Lock、同一スプレッドシート内の退避コピー、一時設定構築、値のマージ、内部診断、一時一覧生成、正式名切替の順に処理する。
+- 競合は自動上書きせず変更0で停止する。移行途中の失敗では旧正式シートを維持または復元し、一時シートを隔離して退避シートを利用者に示す。
+- 既存の追加キャラクター、Body、Head、表情、目パチ、直接追加、除外、使用ON/OFF、命名順序、表示名、出力コード、メモを可能な限り保持する。
+- 本番seedと論理キーが一致する既存行は「既存」、不足値を安全に補える行は「補完」、存在しない行は「新規」として扱う。同一論理キーで異なる非空値は「競合」とする。
+- 明示的に production schema になった台帳への移行再実行は変更0・行挿入0・一覧再描画0となる。
+- 「設定を本番初期状態へ戻す（個別対応を保持）」はproduction schema専用。OK／キャンセルだけを使い、直接追加・除外を保持してカスタム定義を本番seedへ戻す。実行前に退避し、一覧は自動削除・自動再生成しない。
+- 「設定を完全初期化（個別対応も削除）」はproduction schema専用。「完全初期化」の完全一致を要求し、直接追加・除外・カスタム定義を本番seedへ戻す。誤入力、キャンセル、ダイアログを閉じる操作は変更0・退避0。
+- 「設定レイアウトを修復」はproduction schemaでは従来どおり不足行、書式、結合、入力規則、上部UI、非表示状態を修復する。legacy／designer-ledger schemaは確認・退避・描画・行追加へ進まず、例外ではなく移行案内で正常終了する。unknown schemaは推測せず停止する。
+- 「使い方」は4ステップを維持し、管理・復旧を旧台帳移行、個別対応保持reset、完全初期化、現行版修復の4操作へ整理した。
+- 本番seedの生成規則、命名、派生件数の計算経路は変更していない。
+
+既存台帳の Rena / Narumi が明示的に使用OFFの場合、移行はその状態を保持する。このため fresh setup は3人ONで論理総数2,430件、旧台帳移行fixtureは Ai のみ生成対象で810件になる。これは欠落ではなく、既存の利用者設定を優先した結果である。
+
+## ローカル検証
+
+実行コマンド:
+
+```powershell
+$env:CODEX_NODE_MODULES='C:\Users\PLANNER007\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules'
+& 'C:\Users\PLANNER007\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' `
+  'tests\test_and_render_designer_ledger_recovery_ux_candidate.cjs' `
+  'candidates\designer-ledger-recovery-ux\character_asset_sheet_designer_ledger_recovery_ux_candidate.gs' `
+  'outputs\gas_designer_ledger_recovery_ux_candidate'
+```
+
+結果:
+
+| 検証群 | 結果 |
+| --- | ---: |
+| 親 designer-ledger 回帰 | 181 / 181 |
+| 本番seed回帰 | 40 / 40 |
+| schema migration focused | 28 / 28 |
+| 既存検証小計 | 249 / 249 |
+| recovery UX focused | 16 / 16 |
+| 合計 | 265 / 265 |
+
+確認済みの主なfixture:
+
+- fresh setup
+- parent designer-ledger migration
+- legacy minimal migration
+- capacity auto-expansion
+- custom data preservation
+- conflict stop
+- after-backup / temporary-settings / temporary-lists / name-switch の各 rollback
+- idempotent rerun
+- old-schema repair routing
+- production schema repair
+- 個別対応保持reset
+- 完全初期化
+- 誤確認文字列・キャンセル・閉じる変更0
+- legacy修復の例外0・mutation 0・退避0・移行案内
+- Document Lock の取得・解放均衡
+- 直接確定値と派生件数の権限境界
+- 親SHA不変、手動削除案内なし、`RangeList.setDataValidation()` 0件、source hygiene
+
+ローカルモックの合格は、実 Google Sheets での受入済みを意味しない。
+
+## 成果物
+
+成果物ルート:
+
+`outputs/gas_designer_ledger_recovery_ux_candidate/`
+
+主なファイル:
+
+- `全検証結果.json`
+- `verification.json`
+- `focused_verification.json`
+- `schema_migration_verification.json`
+- `recovery_ux_verification.json`
+- `schema_migration_readback.md`
+- `競合停止_readback.md`
+- `rollback_readback.md`
+- `custom_data_preservation_readback.md`
+- `fresh_legacy_parent_migration比較.md`
+- `derived_count_authority_readback.md`
+- `保持リセット_readback.md`
+- `完全初期化_readback.md`
+- `キャンセル変更0_readback.md`
+- `旧schema修復誘導_readback.md`
+- `親_後継_SHA256一覧.json`
+- `実Google Sheets_最終受入手順.md`
+- `使い方_recovery UX_ローカル診断用.png`
+- `本番移行成功後_設定_ローカル診断用.png`
+- `本番移行成功後_差分確認_ローカル診断用.png`
+
+更新後の使い方画像は目視済み。4ステップを維持し、旧台帳移行、保持reset、完全初期化、現行版修復が別行で読め、旧schemaの「修復失敗」説明や破壊的なNO操作がないことをローカル描画で確認した。
+
+## Git状態と次の行動
+
+このworktreeには今回以前からの未追跡候補・出力・検証コード、および既存の `README.md` 変更が混在している。関連不明の変更を一括commit・移動・破棄していない。今回安全に帰属できるのは recovery UX後継候補、対応する検証と出力、`docs/HANDOFF.md` のrecovery UX追記、この `CONTINUATION.md` の更新である。
+
+次工程は、人間が使い捨てコピーの実 Google Sheets で次だけを確認する。
+
+1. 旧台帳コピーで移行と再実行変更0を確認する。
+2. 個別対応入りの別コピーで保持resetを実行し、直接追加・除外、退避、一覧を確認する。
+3. 別コピーで完全初期化の誤入力・キャンセル変更0を確認してから、正しい確認文字列で初期化する。
+4. 旧schema修復が例外なしで移行案内になること、production schema修復が従来どおり成功することを確認する。
+5. 一覧を明示再生成し、差分確認、簡易診断、使い方の視認性を確認する。
+
+原資料から直接確定する値は表情30、キャラクター別表情定義66、衣装19、キャラクター・衣装27、Wet 9。Body 54、Head 2,376、論理2,430、物理2,034、Head共有396は現在の生成規則による派生値である。

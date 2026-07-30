@@ -1,0 +1,1686 @@
+{
+  "gasSyntax": "OK (vm.Script)",
+  "candidateStatus": "本番seed入りデザイナー引渡し用の分離後継候補（実Google Sheets未確認・正本未統合）",
+  "separationHashes": {
+    "baselineGas": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\src\\character_asset_sheet_preview.gs",
+      "sha256AtWorkStart": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+      "sha256AtVerification": "67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B",
+      "unchanged": true
+    },
+    "baselineHarness": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\tests\\test_and_render.cjs",
+      "sha256AtWorkStart": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+      "sha256AtVerification": "79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4",
+      "unchanged": true
+    },
+    "parentDirectAddCandidate": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\direct-add\\character_asset_sheet_direct_add_candidate.gs",
+      "sha256Expected": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF",
+      "sha256AtVerification": "D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF",
+      "unchanged": true
+    },
+    "parentBulkCandidate": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\bulk-definition\\character_asset_sheet_bulk_definition_candidate.gs",
+      "sha256Expected": "070E965D5FA35E498AAA043341503781EA71CF7F5D8CBAE3EF34E65CFAB4945B",
+      "sha256AtVerification": "070E965D5FA35E498AAA043341503781EA71CF7F5D8CBAE3EF34E65CFAB4945B",
+      "unchanged": true
+    },
+    "parentIdempotentCandidate": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\idempotent-bulk\\character_asset_sheet_idempotent_bulk_candidate.gs",
+      "sha256Expected": "71874DCA9C1AF58266FAE1B836B57D80FA09BEE7E9AE9F192759AC3DA88FD42E",
+      "sha256AtVerification": "71874DCA9C1AF58266FAE1B836B57D80FA09BEE7E9AE9F192759AC3DA88FD42E",
+      "unchanged": true
+    },
+    "parentDesignerLedgerCandidate": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\designer-ledger\\character_asset_sheet_designer_ledger_candidate.gs",
+      "sha256Expected": "4599A8D91B4254CB3A7BAB65D1A0EAB861775E01BC379B6997E971FFA4B8BBF0",
+      "sha256AtVerification": "4599A8D91B4254CB3A7BAB65D1A0EAB861775E01BC379B6997E971FFA4B8BBF0",
+      "unchanged": true
+    },
+    "candidateGas": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\candidates\\designer-ledger-production-seed\\character_asset_sheet_designer_ledger_production_seed_candidate.gs",
+      "sha256": "C1A69E8C8921CAEB8B9E98FB763CFA2A375C9E2C331EED02B66912989AD1BB12"
+    },
+    "candidateHarness": {
+      "path": "C:\\Users\\PLANNER007\\Documents\\レイヤーカンプ書き出し\\tests\\test_and_render_designer_ledger_production_seed_candidate.cjs",
+      "sha256": "58917859F9CD27DA4292EEE619B741C9C171CF27CF7E82A0FB1D08DBD4E990D5"
+    }
+  },
+  "productionSeed": {
+    "evidenceKind": "ローカルAPI忠実モック（実Google Sheets未確認）",
+    "legacyFixtures": {
+      "minimal": {
+        "body": 5,
+        "head": 18,
+        "total": 23,
+        "exactNames": "23/23"
+      },
+      "performance": {
+        "body": 5,
+        "head": 180,
+        "total": 185
+      }
+    },
+    "productionSeed": {
+      "characters": 3,
+      "expressionUnique": 30,
+      "expressionDefinitions": 66,
+      "outfitUnique": 19,
+      "characterOutfitPairs": 27,
+      "wetOutfitPairs": 9,
+      "body": 54,
+      "logicalHead": 2376,
+      "logicalTotal": 2430,
+      "physicalHeadTasks": 1980,
+      "physicalTotalTasks": 2034,
+      "sharedLogicalReferences": 396,
+      "perCharacter": {
+        "Ai": {
+          "expressions": 22,
+          "outfits": 9,
+          "body": 18,
+          "logicalHead": 792,
+          "logicalTotal": 810,
+          "physicalHeadTasks": 660,
+          "physicalHeadGroups": 10
+        },
+        "Rena": {
+          "expressions": 22,
+          "outfits": 9,
+          "body": 18,
+          "logicalHead": 792,
+          "logicalTotal": 810,
+          "physicalHeadTasks": 660,
+          "physicalHeadGroups": 10
+        },
+        "Narumi": {
+          "expressions": 22,
+          "outfits": 9,
+          "body": 18,
+          "logicalHead": 792,
+          "logicalTotal": 810,
+          "physicalHeadTasks": 660,
+          "physicalHeadGroups": 10
+        }
+      }
+    },
+    "localPerformance": {
+      "Ai810ListMedianMilliseconds": 32.361,
+      "initialSetupThreeListsAndDiffMilliseconds": 415.551,
+      "listValueWriteCalls": 13,
+      "listFormulaWriteCalls": 6,
+      "listStructuralCalls": 0,
+      "note": "ローカルモック値であり、実Google Sheets速度を保証しない"
+    }
+  },
+  "productionSeedChecklist": {
+    "001_キャラクター3件すべて使用ON": true,
+    "002_表情ユニーク30": true,
+    "003_表情定義合計66": true,
+    "004_各キャラクター22表情": true,
+    "005_表情共通16と部分集合固有一致": true,
+    "006_衣装ユニーク19": true,
+    "007_キャラクター衣装組合せ27": true,
+    "008_各キャラクター9衣装": true,
+    "009_Wet対象9組合せ": true,
+    "010_制服耐久1から4の乾燥Wet存在": true,
+    "011_Anger全角2は最終出力0": true,
+    "012_正式コードAnger2を使用": true,
+    "013_UNDERWEARとUnderWearを分離": true,
+    "014_Wet表情重複定義0": true,
+    "015_Body各18合計54": true,
+    "016_論理Head各792合計2376": true,
+    "017_論理総数各810合計2430": true,
+    "018_物理Head各660合計1980": true,
+    "019_参照共有差分396": true,
+    "020_物理制作総数2034": true,
+    "021_論理ファイル名重複0": true,
+    "022_Head名に耐久番号0": true,
+    "023_DryとWetの共有混入0": true,
+    "024_NAKED_UNDERWEAR以外の意図しない共有0": true,
+    "025_再セットアップ変更0": true,
+    "026_直接追加_除外_命名順回帰181項目合格": true,
+    "027_RangeList_setDataValidation本番モック0": true,
+    "028_無関係シート変更0": true,
+    "029_source_hygiene合格": true,
+    "030_legacy23_performance185_fixture合格": true,
+    "031_初期セットアップ3一覧各810": true,
+    "032_差分上段は表示名中心": true,
+    "033_差分詳細に内部キーと共有注記": true,
+    "034_差分記号は色だけに依存しない": true,
+    "035_使い方へWet_共有_論理物理_未実装境界": true,
+    "036_810件一括描画は値13_数式6_構造0": true,
+    "037_NarumiネグリジェWetなし": true,
+    "038_Ai_Smug注記対象を使用ON": true,
+    "039_物理共有キーは最終名へ混入0": true,
+    "040_親デザイナー候補SHA不変": true
+  },
+  "regressionSummary": {
+    "parentDesignerLedgerFixtureChecks": "181/181",
+    "productionSeedFocusedChecks": "40/40",
+    "combinedChecks": "221/221"
+  },
+  "officialSheetNames": {
+    "guide": "使い方",
+    "settings": "設定",
+    "namingRules": "命名ルール",
+    "definitionDiff": "差分確認",
+    "characterExample": "素材リスト_Ai"
+  },
+  "managedVisibleSheets": [
+    "使い方",
+    "設定",
+    "命名ルール",
+    "差分確認",
+    "素材リスト_Ai"
+  ],
+  "migration": {
+    "settingsRenamedWithoutRebuild": true,
+    "settingsContentPreserved": true,
+    "legacyCharacterSheetReused": true,
+    "duplicateLegacyCharacterArchivedAs": "退避_素材リスト_Ai_案_2",
+    "namesBefore": [
+      "制作進行",
+      "旧_素材リスト",
+      "素材リスト_Ai_案",
+      "素材リスト_案",
+      "設定_案"
+    ],
+    "namesAfter": [
+      "使い方",
+      "制作進行",
+      "命名ルール",
+      "差分確認",
+      "旧_素材リスト",
+      "旧_素材リスト_2",
+      "素材リスト_Ai",
+      "設定"
+    ]
+  },
+  "exactAiNames": "23/23",
+  "counts": {
+    "Ai": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    }
+  },
+  "expressionCounts": {
+    "Default": 6,
+    "Smile2": 6,
+    "Sad": 6
+  },
+  "sadExactNames": "6/6",
+  "wrongTokens": {
+    "Smile": 0,
+    "Underwear": 0
+  },
+  "officialUnderWearCount": 5,
+  "headDurabilityViolations": 0,
+  "bodyDamageWetViolations": 0,
+  "characterSeparation": {
+    "Ai": 23,
+    "RenaTemporary": 1,
+    "crossContamination": 0
+  },
+  "menu": {
+    "regular": [
+      "初期セットアップ",
+      "キャラクター別一覧を再生成",
+      "差分確認を更新",
+      "キャラクター定義を複製",
+      "簡易診断"
+    ],
+    "definitionSubmenu": [
+      "Body定義をまとめて追加",
+      "Head定義をまとめて追加",
+      "表情定義をまとめて追加",
+      "目パチ定義をまとめて追加",
+      "キャラクターをまとめて追加"
+    ],
+    "legacySingleAddItemsVisible": 0,
+    "individualSubmenu": [
+      "任意ファイル名を1件追加",
+      "ファイル名を除外",
+      "設定を表示／非表示"
+    ],
+    "recoverySubmenu": [
+      "設定データを初期状態へ戻す",
+      "設定レイアウトを修復"
+    ],
+    "ambiguousRebuildItemRemoved": true,
+    "legacyCompleteInitializationMenuRemoved": true
+  },
+  "namingRules": {
+    "bodyTokens": [
+      "Character",
+      "Costume",
+      "Durability",
+      "UnderWear",
+      "Wet"
+    ],
+    "headTokens": [
+      "Character",
+      "HeadSet",
+      "Expression",
+      "Blink",
+      "Wet"
+    ],
+    "fixedPrefixAndSuffix": [
+      "ADVBody / ADVHead",
+      ".png"
+    ],
+    "separator": "_",
+    "defaultNames": "23/23",
+    "bodyReorderedExample": "ADVBody_SCHOOLUNIFORM_Ai_4_UnderWear.png",
+    "headReorderedExample": "ADVHead_Default_Ai_SCHOOLUNIFORM_1.png",
+    "restoredNames": "23/23",
+    "invalidDuplicateOrGapRejected": true,
+    "directAdditionRemainsFixed": "ADVFixed_Ai_Special.png",
+    "staleExclusionDetected": true,
+    "regenerationIsExplicit": true
+  },
+  "definitionDiff": {
+    "sourceOfTruth": "構造化された設定定義と生成レコード（ファイル名解析ではない）",
+    "dynamicCharacters": [
+      "Ai",
+      "Rena",
+      "Narumi"
+    ],
+    "symbols": {
+      "common": "●",
+      "unique": "◆",
+      "missing": "×",
+      "off": "–"
+    },
+    "sharedBody": {
+      "judgment": "Ai／Rena共通 / Narumi不足",
+      "Ai": "●",
+      "Rena": "●",
+      "Narumi": "×"
+    },
+    "offExpression": {
+      "key": "Expression|Default",
+      "Narumi": "–"
+    },
+    "directAdditionSeparatedAsFixedName": true,
+    "unmatchedExclusionMarked": true,
+    "logicalKeysOrderIndependent": true,
+    "filterCreated": true,
+    "notice": "定義上の差分。実PNGの存在確認ではない",
+    "upperBlocks": {
+      "firstColumn": "表示名",
+      "bodyExample": "共通制服・耐久4・下着あり・濡れなし",
+      "headExample": "共通Head",
+      "expressionExample": "通常",
+      "internalCompositionKeysVisible": 0,
+      "blankDisplayNameFallback": "SHORT_CODE"
+    },
+    "detailList": {
+      "internalCompositionKeysPreserved": true,
+      "filterCreated": true
+    },
+    "symbolColors": {
+      "common": "#D9E8FF",
+      "unique": "#FFE1B8",
+      "missing": "#FDE2E2",
+      "off": "#E8EBF0"
+    },
+    "blockRows": {
+      "body": 2,
+      "head": 2,
+      "expressions": 2,
+      "detail": 12
+    }
+  },
+  "listRenderingPerformance": {
+    "evidenceKind": "ローカルAPI忠実モック操作数（実Google Sheetsの速度保証ではない）",
+    "parent185": {
+      "serviceCalls": 18268,
+      "valueWrites": 1492,
+      "formulaWrites": 920,
+      "formatWrites": 11941,
+      "rowStructureChanges": 0,
+      "flushCalls": 0,
+      "medianMilliseconds": 5.175
+    },
+    "candidate23": {
+      "serviceCalls": 172,
+      "valueWrites": 13,
+      "formulaWrites": 6,
+      "formatWrites": 109,
+      "rowStructureChanges": 0,
+      "flushCalls": 0,
+      "medianMilliseconds": 0.756
+    },
+    "candidate185": {
+      "serviceCalls": 172,
+      "valueWrites": 13,
+      "formulaWrites": 6,
+      "formatWrites": 109,
+      "rowStructureChanges": 0,
+      "flushCalls": 0,
+      "medianMilliseconds": 6.732,
+      "dataRows": 185,
+      "dataValueWrites": 1,
+      "dataFormulaWrites": 6,
+      "dataMergeCalls": 0,
+      "dataBreakApartCalls": 1
+    }
+  },
+  "usageGuide": {
+    "sheet": "使い方",
+    "audience": "初めて台帳を開くデザイナー",
+    "quickFlowSteps": 4,
+    "taskGuides": [
+      "表情をまとめて追加",
+      "Body／Headを追加",
+      "同じマスターを別キャラへ適用",
+      "例外名を1件だけ追加",
+      "不要な1件を除外",
+      "命名要素の順番を変更",
+      "キャラ間の不足を確認",
+      "設定初期化",
+      "レイアウト修復"
+    ],
+    "sheetRoleGuide": true,
+    "operationalNotes": true,
+    "visibleAfterInitialSetup": true,
+    "finalFileNameColumnExplicit": true,
+    "characterSheetExamples": "素材リスト_Ai、素材リスト_Rena など",
+    "templateNotationVisible": false
+  },
+  "bulkDefinitionAddition": {
+    "status": "後継候補だけに実装・実Google Sheets未確認",
+    "ui": {
+      "singleGasHtmlServiceModal": true,
+      "textareaTsvPaste": true,
+      "expressionOneColumnPaste": true,
+      "userInputRenderedWithTextContent": true,
+      "separateHtmlFileRequired": false,
+      "characterRequiredSections": [
+        "Body",
+        "Head",
+        "表情"
+      ],
+      "globalSections": [
+        "目パチ",
+        "キャラクター"
+      ]
+    },
+    "expressionSeven": {
+      "character": "Ai",
+      "inputLines": [
+        "Smile1",
+        "Smile3",
+        "Smile4",
+        "Anger1",
+        "Anger２",
+        "Cry",
+        "Trouble1"
+      ],
+      "normalizedCodes": [
+        "Smile1",
+        "Smile3",
+        "Smile4",
+        "Anger1",
+        "Anger2",
+        "Cry",
+        "Trouble1"
+      ],
+      "count": 7,
+      "reusedLogicalRows": 7,
+      "insertedPhysicalRows": 0,
+      "insertionCalls": 0,
+      "valueWriteCalls": 1,
+      "generatedAfterManualRegeneration": 65,
+      "eachAddedExpressionExpandsToBlinkAssets": 6,
+      "existingAiNamesPreserved": "23/23"
+    },
+    "sameSevenForRena": {
+      "count": 7,
+      "AiDefinitionsUnchanged": true,
+      "AiListNotAutomaticallyRegenerated": true,
+      "crossContamination": 0
+    },
+    "suppliedThirtyLineList": {
+      "character": "Rena",
+      "count": 30,
+      "oneColumnAccepted": true,
+      "fullWidthAngerNormalizedTo": "Anger2",
+      "referenceAndOutputCodeBothCompleted": true,
+      "insertionCalls": 1
+    },
+    "expressionTwentyWithoutVacancy": {
+      "count": 20,
+      "insertedLogicalRows": 20,
+      "insertedPhysicalRows": 40,
+      "insertionCalls": 1,
+      "valueWriteCalls": 1,
+      "setBackgroundCalls": 0,
+      "setBorderCalls": 0,
+      "fullSheetClearCalls": 0
+    },
+    "sections": {
+      "body": {
+        "count": 2,
+        "insertedPhysicalRows": 0,
+        "insertionCalls": 0,
+        "valueWriteCalls": 1,
+        "meaningfulRowsAfter": 14,
+        "serviceCalls": 65
+      },
+      "head": {
+        "count": 2,
+        "insertedPhysicalRows": 0,
+        "insertionCalls": 0,
+        "valueWriteCalls": 1,
+        "meaningfulRowsAfter": 12,
+        "serviceCalls": 57
+      },
+      "blinks": {
+        "count": 2,
+        "insertedPhysicalRows": 4,
+        "insertionCalls": 1,
+        "valueWriteCalls": 1,
+        "meaningfulRowsAfter": 5,
+        "serviceCalls": 51
+      },
+      "characters": {
+        "count": 2,
+        "insertedPhysicalRows": 4,
+        "insertionCalls": 1,
+        "valueWriteCalls": 1,
+        "meaningfulRowsAfter": 5,
+        "serviceCalls": 173
+      }
+    },
+    "atomicity": {
+      "invalidLineChanges": 0,
+      "existingDuplicateChanges": 0,
+      "allTargetChanges": 0,
+      "writeFailureRolledBackValuesAndInsertedRows": true,
+      "partialSuccessReturned": false
+    },
+    "performance": {
+      "evidenceKind": "ローカルAPI忠実モック操作数（実Google Sheetsの速度保証ではない）",
+      "expression1": {
+        "serviceCalls": 45,
+        "callsByType": {
+          "range": 18,
+          "read": 17,
+          "merge": 5,
+          "value": 1,
+          "rangeList": 1,
+          "rangeListGetRanges": 1,
+          "validationSet": 1,
+          "visibility": 1
+        },
+        "valueWriteCalls": 1,
+        "insertionCalls": 0
+      },
+      "expression7": {
+        "serviceCalls": 93,
+        "callsByType": {
+          "range": 42,
+          "read": 17,
+          "merge": 29,
+          "value": 1,
+          "rangeList": 1,
+          "rangeListGetRanges": 1,
+          "validationSet": 1,
+          "visibility": 1
+        },
+        "valueWriteCalls": 1,
+        "insertionCalls": 0
+      },
+      "expression20NoVacancy": {
+        "serviceCalls": 201,
+        "callsByType": {
+          "range": 95,
+          "read": 15,
+          "structure": 1,
+          "merge": 82,
+          "copyFormat": 1,
+          "validationSet": 2,
+          "rowHeight": 1,
+          "value": 1,
+          "rangeList": 1,
+          "rangeListGetRanges": 1,
+          "visibility": 1
+        },
+        "valueWriteCalls": 1,
+        "insertionCalls": 1,
+        "insertedPhysicalRows": 40
+      },
+      "repeatedWholeLayoutDraws": 0
+    },
+    "automaticListRegeneration": false,
+    "unrelatedSheetChanges": 0
+  },
+  "idempotentBulkImport": {
+    "status": "冪等一括登録の分離後継候補だけに実装・実Google Sheets未確認",
+    "logicalKeys": {
+      "expressions": "キャラクターコード＋出力コード",
+      "body": "キャラクターコード＋衣装コード＋耐久＋下着＋Wet",
+      "head": "キャラクターコード＋Headセットコード＋Wet",
+      "blinks": "出力番号",
+      "characters": "出力コード"
+    },
+    "aiFirstThirty": {
+      "inputCount": 30,
+      "newCount": 27,
+      "reactivatedCount": 0,
+      "completedCount": 0,
+      "existingCount": 3,
+      "errorCount": 0,
+      "summaryText": "入力30件：新規27、再有効化0、補完0、既存3、エラー0",
+      "insertionCalls": 1,
+      "insertedLogicalRows": 6,
+      "valueWriteCalls": 1,
+      "generatedAssetsAfterManualRegeneration": 185,
+      "originalAiNamesPreserved": "23/23"
+    },
+    "aiRerunThirty": {
+      "inputCount": 30,
+      "newCount": 0,
+      "reactivatedCount": 0,
+      "completedCount": 0,
+      "existingCount": 30,
+      "errorCount": 0,
+      "summaryText": "入力30件：新規0、再有効化0、補完0、既存30、エラー0",
+      "insertionCalls": 0,
+      "valueWriteCalls": 0,
+      "measuredValueMutationCalls": 0,
+      "measuredStructureCalls": 0
+    },
+    "reactivation": {
+      "reactivatedCount": 1,
+      "existingCount": 29,
+      "insertionCalls": 0,
+      "valueWriteCalls": 1
+    },
+    "dormantRowReuse": {
+      "originalRow": 97,
+      "reusedRow": 97,
+      "newCount": 0,
+      "completedCount": 1,
+      "insertionCalls": 0,
+      "duplicateRowsAfter": 1,
+      "referencePreserved": "DormantOnly",
+      "outputCompleted": "DormantOnly",
+      "characterCompleted": "Ai",
+      "enabled": true
+    },
+    "conflicts": {
+      "explicitNonEmptyMismatchChanges": 0,
+      "normalizedBatchDuplicateChanges": 0,
+      "ambiguousDormantRowsChanges": 0,
+      "partialSuccessReturned": false
+    },
+    "characters": {
+      "Ai": 30,
+      "Rena": 30,
+      "Narumi": 30,
+      "crossContamination": 0,
+      "disabledCharacterNotice": true
+    },
+    "otherSections": {
+      "body": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 14
+      },
+      "head": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 14
+      },
+      "blinks": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 1,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 4
+      },
+      "characters": {
+        "first": {
+          "newCount": 1,
+          "insertionCalls": 1,
+          "valueWriteCalls": 1
+        },
+        "rerun": {
+          "newCount": 0,
+          "existingCount": 1,
+          "insertionCalls": 0,
+          "valueWriteCalls": 0
+        },
+        "definitionsAfter": 4
+      }
+    },
+    "performanceDifference": {
+      "firstThirty": {
+        "serviceCalls": 261,
+        "valueWriteCalls": 1,
+        "insertionCalls": 1
+      },
+      "identicalRerunThirty": {
+        "serviceCalls": 22,
+        "valueWriteCalls": 0,
+        "insertionCalls": 0
+      },
+      "wholeLayoutRedrawCalls": 0
+    }
+  },
+  "apiCompatibility": {
+    "officialReferencesChecked": [
+      "Class Range",
+      "Class RangeList",
+      "Class Sheet"
+    ],
+    "sourceRangeMethods": [
+      "activate",
+      "breakApart",
+      "clearContent",
+      "clearDataValidations",
+      "copyFormatToRange",
+      "copyTo",
+      "createFilter",
+      "getColumn",
+      "getDataValidations",
+      "getDisplayValues",
+      "getFormulas",
+      "getRow",
+      "getSheet",
+      "getValue",
+      "getValues",
+      "merge",
+      "setBackground",
+      "setBackgrounds",
+      "setBorder",
+      "setDataValidation",
+      "setDataValidations",
+      "setFontColor",
+      "setFontColors",
+      "setFontFamily",
+      "setFontSize",
+      "setFontSizes",
+      "setFontWeight",
+      "setFontWeights",
+      "setFormulas",
+      "setHorizontalAlignment",
+      "setHorizontalAlignments",
+      "setValue",
+      "setValues",
+      "setVerticalAlignment",
+      "setWrap"
+    ],
+    "sourceRangeListMethods": [
+      "clearContent",
+      "clearDataValidations",
+      "getRanges",
+      "setValue"
+    ],
+    "rangeListAliases": [
+      "inputRanges",
+      "rangeList"
+    ],
+    "mockRangeMethods": [
+      "activate",
+      "breakApart",
+      "clearContent",
+      "clearDataValidations",
+      "copyFormatToRange",
+      "copyTo",
+      "createFilter",
+      "getA1Notation",
+      "getColumn",
+      "getDataValidations",
+      "getDisplayValues",
+      "getFormulas",
+      "getNumColumns",
+      "getNumRows",
+      "getRow",
+      "getSheet",
+      "getValue",
+      "getValues",
+      "merge",
+      "setBackground",
+      "setBackgrounds",
+      "setBorder",
+      "setDataValidation",
+      "setDataValidations",
+      "setFontColor",
+      "setFontColors",
+      "setFontFamily",
+      "setFontSize",
+      "setFontSizes",
+      "setFontWeight",
+      "setFontWeights",
+      "setFormula",
+      "setFormulas",
+      "setHorizontalAlignment",
+      "setHorizontalAlignments",
+      "setStyleMatrix_",
+      "setValue",
+      "setValues",
+      "setVerticalAlignment",
+      "setWrap"
+    ],
+    "mockRangeListMethods": [
+      "clearContent",
+      "clearDataValidations",
+      "getRanges",
+      "setValue"
+    ],
+    "rangeListSetDataValidationSourceCalls": 0,
+    "rangeListSetDataValidationMockImplementations": 0,
+    "rangeListValidationMisuses": [],
+    "negativeContractTest": "RangeList.setDataValidation is undefined and calling it throws TypeError",
+    "unsupportedMethods": []
+  },
+  "initialSetup": {
+    "startsFromDefaultBlankSheetWithoutManualSettings": true,
+    "settingsCreated": "設定",
+    "listCreated": "素材リスト_Ai",
+    "settingsHiddenDuringBuild": true,
+    "buildSettingsPreviewCalls": 1,
+    "updateSettingsLayoutCalls": 0,
+    "fullDrawPasses": 1,
+    "selectedCharacter": "Ai",
+    "topBandValidationCells": [
+      "5:13"
+    ],
+    "totalValidationAnchorCount": 65,
+    "validationRangeSetCalls": 67,
+    "bodyCharacterValidationRows": 14,
+    "headCharacterValidationRows": 14,
+    "expressionCharacterValidationRows": 24,
+    "exceptionValidationRows": 12,
+    "counts": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    },
+    "exactAiNames": "23/23",
+    "diagnostics": "問題なし",
+    "exceptionSectionHidden": true,
+    "rerunStopsWithoutMutation": true,
+    "legacySettingsStopsBeforeMutation": true,
+    "dualSettingsConflictStopsBeforeMutation": true,
+    "existingTargetListStopsBeforeMutation": true,
+    "failedBuildQuarantinesOnlyNewSheets": true,
+    "unrelatedSheetUntouched": true,
+    "preexistingLegacyAndRenaListsUntouched": true
+  },
+  "settingsCharacterFilter": {
+    "controlRows": "5-6",
+    "formalLabelRange": "A5:L6",
+    "formalInputRange": "M5:X6",
+    "validationAnchor": "M5",
+    "initialValueAfterCompleteInitialization": "Ai",
+    "choices": [
+      "Ai",
+      "Rena",
+      "Narumi",
+      "すべて"
+    ],
+    "AiVisibleDefinitions": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "RenaVisibleDefinitions": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "NarumiVisibleDefinitions": {
+      "body": 0,
+      "head": 0,
+      "expressions": 0
+    },
+    "allShowsEveryLogicalRow": true,
+    "charactersAndBlinksAlwaysVisible": true,
+    "definitionsAndEnabledStatesPreservedAcrossSwitches": true,
+    "exactOutputCodeMatching": true
+  },
+  "hiddenRowsProcessing": {
+    "selectedCharacter": "Rena",
+    "generated": {
+      "Ai": 23,
+      "Rena": 23
+    },
+    "diagnosticsInspectedCharacters": 2,
+    "duplicateCopyDetectedInHiddenRows": true
+  },
+  "characterColumnValidation": {
+    "sections": [
+      "Body",
+      "Head",
+      "表情"
+    ],
+    "choices": [
+      "Ai",
+      "Rena",
+      "Narumi"
+    ],
+    "allowInvalid": false,
+    "dynamicRowsCovered": true,
+    "outputCodeChangeRefreshesChoices": true,
+    "removedSelectionFallsBackToAll": true
+  },
+  "characterDefinitionCopy": {
+    "source": "Ai",
+    "target": "Rena",
+    "copied": {
+      "body": 12,
+      "head": 10,
+      "expressions": 3
+    },
+    "emptyRowsExcluded": true,
+    "enabledStatesPreserved": true,
+    "sourceDefinitionsPreserved": true,
+    "formattingPreserved": true,
+    "dataValidationPreserved": true,
+    "formulasPreserved": true,
+    "automaticListRegeneration": false,
+    "insertedPhysicalRows": 32,
+    "legacyGlobalExpressionsAssignedToAi": "3/3"
+  },
+  "dynamicSettingsSections": {
+    "bodyLogicalRows": 24,
+    "headLogicalRows": 20,
+    "expressionLogicalRows": 24,
+    "blinkLogicalRows": 3,
+    "boundariesDetectedBySectionTitles": true,
+    "blinkDefinitionsPreserved": true
+  },
+  "definitionRowAddition": {
+    "supportedSections": [
+      "キャラクター",
+      "Body",
+      "Head",
+      "表情",
+      "目パチ",
+      "個別対応"
+    ],
+    "blankRowsReusedBeforeInsertion": true,
+    "insertedPhysicalRowsWhenFull": 2,
+    "selectedCharacterAssignedAutomatically": "Ai",
+    "allSelectionSafelyRejected": true,
+    "blankSelectionSafelyRejected": true,
+    "invalidSelectionFocuses": "設定!M5",
+    "strictCharacterValidationApplied": true,
+    "newBodyFile": "ADVBody_Ai_BONUS_4.png",
+    "existingAiNamesPreserved": "23/23",
+    "unrelatedSheetUntouched": true,
+    "localUpdateCoverage": {
+      "キャラクター": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "Body": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "Head": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "表情": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "目パチ": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      },
+      "個別対応": {
+        "blankSlotReused": true,
+        "rowsInsertedWhenFull": 2,
+        "outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged": true
+      }
+    }
+  },
+  "editTargetWarning": {
+    "rejectedValues": [
+      "未選択",
+      "すべて",
+      "未登録コード"
+    ],
+    "rejectedSections": [
+      "Body",
+      "Head",
+      "表情"
+    ],
+    "mutationCount": 0,
+    "selectedCellAfterWarning": "設定!M5",
+    "notificationMethods": [
+      "Spreadsheet UI alert",
+      "toast"
+    ],
+    "messageIncludesCurrentValueAndNextAction": true
+  },
+  "definitionAdditionPerformance": {
+    "evidenceKind": "ローカルモック比較（実Google Sheetsの秒数保証ではない）",
+    "blankSlotReuse": {
+      "beforeFullRedraw": {
+        "medianMs": 37.417,
+        "serviceCalls": 5731,
+        "callsByType": {
+          "range": 904,
+          "read": 403,
+          "value": 38,
+          "columnWidth": 1,
+          "rowHeight": 1,
+          "setBackground": 391,
+          "formatOther": 2697,
+          "merge": 780,
+          "setBorder": 390,
+          "visibility": 54,
+          "validationClear": 2,
+          "validationSet": 65,
+          "rangeList": 3,
+          "rangeListGetRanges": 2
+        },
+        "touchedCells": 12160,
+        "maxMutationCells": 12160
+      },
+      "afterLocalizedUpdate": {
+        "medianMs": 0.793,
+        "serviceCalls": 14,
+        "callsByType": {
+          "range": 6,
+          "read": 5,
+          "value": 1,
+          "validationSet": 1,
+          "visibility": 1
+        },
+        "touchedCells": 1,
+        "maxMutationCells": 128
+      }
+    },
+    "twoPhysicalRowInsertion": {
+      "beforeFullRedraw": {
+        "medianMs": 60.286,
+        "serviceCalls": 5855,
+        "callsByType": {
+          "range": 929,
+          "read": 420,
+          "structure": 1,
+          "value": 40,
+          "columnWidth": 1,
+          "rowHeight": 1,
+          "setBackground": 398,
+          "formatOther": 2746,
+          "merge": 794,
+          "setBorder": 397,
+          "visibility": 55,
+          "validationClear": 2,
+          "validationSet": 66,
+          "rangeList": 3,
+          "rangeListGetRanges": 2
+        },
+        "touchedCells": 12288,
+        "maxMutationCells": 12288
+      },
+      "afterLocalizedUpdate": {
+        "medianMs": 17.155,
+        "serviceCalls": 40,
+        "callsByType": {
+          "range": 17,
+          "read": 5,
+          "structure": 1,
+          "merge": 8,
+          "copyFormat": 1,
+          "copyValidation": 1,
+          "rowHeight": 2,
+          "value": 3,
+          "validationSet": 1,
+          "visibility": 1
+        },
+        "touchedCells": 118,
+        "maxMutationCells": 128
+      }
+    },
+    "codePathAudit": {
+      "wholeLayoutUpdateCallsPerAdd": 0,
+      "flushCallsInPureAdd": 0,
+      "flushCallsInMenuOperation": 1,
+      "wideCellByCellFormattingLoop": false,
+      "blankReuseMaximumUpdate": "既存2物理行のアンカー値・必要な入力規則・表示状態のみ",
+      "insertionMaximumUpdate": "新規2物理行×対象セクション幅（Bodyは59列）"
+    }
+  },
+  "completeInitializationPerformance": {
+    "evidenceKind": "ローカルモック比較（実Google Sheetsの秒数保証ではない）",
+    "comparedOperation": "完全初期化そのもの",
+    "legacyDoubleFullDraw": {
+      "medianMs": 157.522,
+      "serviceCalls": 10080,
+      "callsByType": {
+        "sheetCopy": 1,
+        "spreadsheetRead": 4,
+        "visibility": 111,
+        "range": 1381,
+        "merge": 1153,
+        "validationClear": 5,
+        "clearSheet": 1,
+        "structure": 1,
+        "columnWidth": 2,
+        "rowHeight": 2,
+        "setBackground": 762,
+        "formatOther": 4921,
+        "value": 408,
+        "setBorder": 760,
+        "read": 428,
+        "validationSet": 130,
+        "rangeList": 6,
+        "rangeListGetRanges": 4
+      },
+      "touchedCells": 23040,
+      "maxMutationCells": 23040,
+      "callPath": [
+        "initializeSettingsCompletely_",
+        "createSettingsBackup_",
+        "preparePreviewSheet_",
+        "buildSettingsPreview_",
+        "updateSettingsLayout_（buildSettingsPreview_内部）"
+      ]
+    },
+    "dataOnlyReset": {
+      "medianMs": 65.407,
+      "serviceCalls": 940,
+      "callsByType": {
+        "sheetCopy": 1,
+        "spreadsheetRead": 3,
+        "visibility": 1,
+        "range": 723,
+        "read": 43,
+        "rangeList": 43,
+        "value": 40,
+        "validationClear": 3,
+        "rangeListGetRanges": 2,
+        "validationSet": 81
+      },
+      "touchedCells": 581,
+      "maxMutationCells": 454,
+      "callPath": [
+        "initializeSettingsCompletely_（互換委譲）",
+        "resetSettingsDataToInitial_",
+        "createSettingsBackup_",
+        "validateSettingsSchemaForDataReset_",
+        "resetSettingsLogicalData_"
+      ]
+    },
+    "prohibitedOperationsInDataReset": {
+      "setBackground": 0,
+      "mergeOrBreakApart": 0,
+      "setBorder": 0,
+      "otherFormatting": 0,
+      "setColumnWidths": 0,
+      "setRowHeights": 0,
+      "structuralRowsOrColumns": 0,
+      "fullSheetClear": 0
+    }
+  },
+  "apiCompatibleOperationCounts": {
+    "evidenceKind": "ローカルモック操作数（実Google Sheetsの秒数保証ではない）",
+    "initialSetup": {
+      "totalCalls": 5760,
+      "valueCalls": 471,
+      "validationSetRangeCalls": 67,
+      "validationClearCalls": 8,
+      "rangeListGetRangesCalls": 2,
+      "setBackgroundCalls": 474,
+      "setBorderCalls": 466,
+      "otherFormattingCalls": 2820,
+      "mergeOrBreakApartCalls": 466,
+      "rowHeightCalls": 12,
+      "columnWidthCalls": 35,
+      "structuralRowColumnCalls": 12,
+      "fullSheetClearCalls": 6,
+      "visibilityCalls": 76,
+      "sheetCopyCalls": 0,
+      "spreadsheetReadCalls": 21,
+      "spreadsheetNavigationCalls": 2,
+      "sheetStructureCalls": 5
+    },
+    "dataOnlyReset": {
+      "totalCalls": 940,
+      "valueCalls": 40,
+      "validationSetRangeCalls": 81,
+      "validationClearCalls": 3,
+      "rangeListGetRangesCalls": 2,
+      "setBackgroundCalls": 0,
+      "setBorderCalls": 0,
+      "otherFormattingCalls": 0,
+      "mergeOrBreakApartCalls": 0,
+      "rowHeightCalls": 0,
+      "columnWidthCalls": 0,
+      "structuralRowColumnCalls": 0,
+      "fullSheetClearCalls": 0,
+      "visibilityCalls": 1,
+      "sheetCopyCalls": 1,
+      "spreadsheetReadCalls": 3,
+      "spreadsheetNavigationCalls": 0,
+      "sheetStructureCalls": 0
+    },
+    "recognizedLayoutRepair": {
+      "totalCalls": 5725,
+      "valueCalls": 37,
+      "validationSetRangeCalls": 65,
+      "validationClearCalls": 2,
+      "rangeListGetRangesCalls": 2,
+      "setBackgroundCalls": 391,
+      "setBorderCalls": 390,
+      "otherFormattingCalls": 2697,
+      "mergeOrBreakApartCalls": 780,
+      "rowHeightCalls": 1,
+      "columnWidthCalls": 1,
+      "structuralRowColumnCalls": 0,
+      "fullSheetClearCalls": 0,
+      "visibilityCalls": 58,
+      "sheetCopyCalls": 1,
+      "spreadsheetReadCalls": 4,
+      "spreadsheetNavigationCalls": 2,
+      "sheetStructureCalls": 0
+    },
+    "unrecognizedLayoutRebuild": {
+      "totalCalls": 4467,
+      "valueCalls": 371,
+      "validationSetRangeCalls": 65,
+      "validationClearCalls": 3,
+      "rangeListGetRangesCalls": 2,
+      "setBackgroundCalls": 371,
+      "setBorderCalls": 370,
+      "otherFormattingCalls": 2224,
+      "mergeOrBreakApartCalls": 373,
+      "rowHeightCalls": 1,
+      "columnWidthCalls": 1,
+      "structuralRowColumnCalls": 2,
+      "fullSheetClearCalls": 1,
+      "visibilityCalls": 60,
+      "sheetCopyCalls": 1,
+      "spreadsheetReadCalls": 6,
+      "spreadsheetNavigationCalls": 2,
+      "sheetStructureCalls": 2
+    },
+    "validationRuleApplication": {
+      "initialSetupRangeSetCalls": 67,
+      "dataOnlyResetRangeSetCalls": 81,
+      "recognizedLayoutRepairRangeSetCalls": 65,
+      "unrecognizedLayoutRebuildRangeSetCalls": 65,
+      "rangeListSetDataValidationCalls": 0
+    }
+  },
+  "individualHandling": {
+    "implementedOperation": "除外",
+    "matching": "最終ファイル名の完全一致",
+    "target": "ADVHead_Ai_SCHOOLUNIFORM_Sad_3_Wet.png",
+    "before": 23,
+    "after": 22,
+    "excludedCount": 1,
+    "similarNamePreserved": true,
+    "disabledRuleRestoresCount": 23,
+    "duplicateUnknownAndBlankSafelyRejected": true,
+    "invalidRulesDetectedByDiagnostics": true,
+    "settingsNormallyHiddenAndManuallyViewable": true,
+    "unrelatedSheetUntouched": true
+  },
+  "directFileAddition": {
+    "status": "次候補・ローカル検証済み・実Google Sheets未確認",
+    "storage": {
+      "section": "F｜個別対応（通常は非表示）",
+      "operation": "直接追加",
+      "finalName": "ADVBonus_Ai_OnlyOne.png",
+      "characterCode": "Ai",
+      "enabled": "✓",
+      "row": 157,
+      "compatibilityMapping": "replacement列は直接追加時だけ対象キャラクターコードとして使用",
+      "legacyHeaderAcceptedWithoutRepair": true
+    },
+    "counts": {
+      "before": 23,
+      "enabled": 24,
+      "disabled": 23,
+      "reenabled": 24,
+      "body": 5,
+      "head": 18,
+      "direct": 1
+    },
+    "list": {
+      "rowsPerAsset": 1,
+      "provenanceInTypeColumn": "個別追加",
+      "undefinedColumns": "—",
+      "finalNameExact": "ADVBonus_Ai_OnlyOne.png",
+      "finalNameFormula": "",
+      "registrationDoesNotRegenerateList": true
+    },
+    "validation": {
+      "blankRejected": true,
+      "invalidCharacterRejected": true,
+      "newlineRejected": true,
+      "nonPngRejected": true,
+      "surroundingWhitespaceRejected": true,
+      "generatedExactDuplicateRejected": true,
+      "enabledDirectExactDuplicateRejected": true,
+      "similarNameAccepted": "ADVBonus_Ai_OnlyOne_v2.png",
+      "editTargetBlankAllUnknownRejectedBeforeMutation": true,
+      "standardNameCharacterMismatchRejected": true
+    },
+    "characterIsolation": {
+      "Ai": 23,
+      "Rena": 1,
+      "RenaNameInAi": false
+    },
+    "diagnostics": {
+      "normalDirectAddition": "問題なし",
+      "readOnly": true,
+      "exclusionContradictionDetected": true,
+      "invalidDirectNameDetected": true,
+      "unregisteredCharacterDetected": true
+    },
+    "localUpdate": {
+      "noAutomaticListGenerationCall": true,
+      "noPrepareBuildOrLayoutUpdateCall": true,
+      "serviceCalls": 44,
+      "touchedCells": 5,
+      "setBackground": 0,
+      "mergeOrBreakApart": 0,
+      "setBorder": 0,
+      "fullSheetClear": 0
+    },
+    "unrelatedSheetUntouched": true
+  },
+  "zeroDefinitionCharacters": {
+    "Rena": {
+      "officialSheetCreated": true,
+      "counts": {
+        "body": 0,
+        "head": 0,
+        "total": 0
+      },
+      "guidanceDisplayedOnce": true,
+      "diagnosticDetected": true
+    },
+    "Narumi": {
+      "officialSheetCreated": true,
+      "disabledSheetHiddenNotDeleted": true
+    }
+  },
+  "manualRenaEdit": {
+    "outfitCode": "RENA_TEST_COSTUME",
+    "outfitAffectedFiles": 1,
+    "expressionCode": "RenaDefaultTest",
+    "expressionAffectedFiles": 6,
+    "generatedCounts": {
+      "body": 5,
+      "head": 18,
+      "total": 23
+    },
+    "AiNamesStillExact": "23/23",
+    "crossContamination": 0
+  },
+  "copySafetyStops": {
+    "duplicateTarget": true,
+    "sameSourceAndTarget": true,
+    "unknownCharacter": true,
+    "blankInput": true,
+    "writeFailureValuesAndInsertedRowsRolledBack": true
+  },
+  "dynamicCounts": {
+    "normal": 23,
+    "bodyDefinitionDisabled": 22,
+    "restored": 23
+  },
+  "compactOnly": {
+    "storedDetailSetting": {
+      "dataRows": 23,
+      "physicalRows": 39,
+      "columns": 8,
+      "mergedAssetRows": 0
+    },
+    "storedCompactSetting": {
+      "dataRows": 23,
+      "physicalRows": 39,
+      "columns": 8,
+      "mergedAssetRows": 0
+    },
+    "rowsPerAsset": 1,
+    "legacyDetailMergesRemoved": true,
+    "editTargetRowsReused": "5-6",
+    "newSettingsModeUiCreated": false,
+    "detailModeCodeRemoved": true
+  },
+  "settingsDataAndFormattingPreserved": true,
+  "formulaReferences": "OK ('設定'参照)",
+  "diagnostics": {
+    "normal": "問題なし",
+    "duplicateDetected": 1,
+    "blankDetected": 1,
+    "invalidFilenameDetected": true,
+    "invalidSheetNameDetected": true,
+    "readOnly": true,
+    "zeroDefinitionCharacterDetected": true,
+    "clonedCharactersNormalAfterManualEdit": true,
+    "characterMixingDetectedCount": 0,
+    "bodyZeroDetected": true,
+    "headZeroDetected": true,
+    "mixedSettingsDetected": 1,
+    "invalidEditTargetDetected": true,
+    "unregisteredCharacterColumnDetected": true,
+    "hiddenRowsIncluded": true
+  },
+  "layoutUpdate": {
+    "inputValuesAndFormulasPreserved": true,
+    "definitionCountsPreserved": true,
+    "AiAndRenaListsUntouched": true,
+    "unrelatedSheetUntouched": true,
+    "formattingNormalized": true,
+    "validationsNormalized": true,
+    "selectedCharacterPreserved": "Rena"
+  },
+  "completeInitialization": {
+    "exactConfirmationRequired": "初期化",
+    "cancellationAndWrongTextChangeCount": 0,
+    "backupFailurePreventsInitialization": true,
+    "backupName": "退避_設定_20260717_123456_2",
+    "backupNameCollisionNumbered": true,
+    "backupHidden": true,
+    "backupContentFormulaFormatValidationAndDimensionsPreserved": true,
+    "settingsResetToInitialAi23": true,
+    "mode": "data-only",
+    "clearedLogicalCells": 454,
+    "assignedLogicalCells": 131,
+    "currentSchemaValidatedBeforeMutation": true,
+    "wholeLayoutFunctionsCalled": 0,
+    "formattingCalls": {
+      "setBackground": 0,
+      "setBorder": 0,
+      "otherFormatting": 0
+    },
+    "mergeOrBreakApartCalls": 0,
+    "rowAndColumnDimensionCalls": 0,
+    "structureCalls": 0,
+    "fullSheetClearCalls": 0,
+    "structureAndFormattingPreservedExactly": true,
+    "editTargetLabelRestored": "A5:L6",
+    "editTargetInputRestored": "M5:X6",
+    "editTargetInitialValue": "Ai",
+    "editTargetChoices": [
+      "Ai",
+      "Rena",
+      "Narumi",
+      "すべて"
+    ],
+    "topBandValidationCells": [
+      "M5"
+    ],
+    "staleTopBandValidationsRemoved": true,
+    "surplusLogicalSlotsClearedWithoutRowShrink": true,
+    "characterListsAutomaticallyRegenerated": false,
+    "unrelatedSheetUntouched": true,
+    "invalidSchemaStopsBeforeMutationAndLeavesBackup": true
+  },
+  "layoutRepair": {
+    "recognizedSchema": {
+      "updateSettingsLayoutCalls": 1,
+      "buildSettingsPreviewCalls": 0,
+      "settingsHiddenDuringDraw": true,
+      "fullDrawPasses": 1
+    },
+    "unrecognizedSchema": {
+      "updateSettingsLayoutCalls": 0,
+      "buildSettingsPreviewCalls": 1,
+      "settingsHiddenDuringDraw": true,
+      "fullDrawPasses": 1,
+      "temporarySheetRemovedAfterSuccess": true
+    },
+    "failureRecovery": {
+      "settingsHiddenBeforeFailure": true,
+      "backupVisibleAndActiveAfterFailure": true
+    }
+  },
+  "legacyCommonList": {
+    "renamedAfterSuccess": "旧_素材リスト",
+    "collisionRenamedAs": "旧_素材リスト_2",
+    "unchangedOnGenerationFailure": true
+  },
+  "settingsConflictSafeStop": true,
+  "disabledOfficialCharacterSheetHiddenAndReused": true,
+  "unrelatedSheetPreserved": true,
+  "frozenColumns": 0,
+  "hiddenExceptionRows": "153-180",
+  "forbiddenLabelsDisplayed": [],
+  "userVisiblePrototypeTerms": 0,
+  "sourceSpreadsheetModified": false,
+  "evidenceKind": "ローカル診断用（実Google Sheetsの証跡ではない）",
+  "sourceHygiene": {
+    "gas": {
+      "conflictMarkers": 0,
+      "trailingWhitespaceLines": 0,
+      "finalNewline": true
+    },
+    "harness": {
+      "conflictMarkers": 0,
+      "trailingWhitespaceLines": 0,
+      "finalNewline": true
+    }
+  },
+  "regressionChecklist": {
+    "01_旧コンパクト保存値から23行": true,
+    "02_旧詳細保存値から23行": true,
+    "03_詳細由来のデータ結合0": true,
+    "04_1素材1行": true,
+    "05_物理39行": true,
+    "06_Aiファイル名23件完全一致": true,
+    "07_Body5_Head18_合計23": true,
+    "08_Default_Smile2_Sad各6": true,
+    "09_UnderWear5件_Underwear0件": true,
+    "10_設定データ書式使用状態を保持": true,
+    "11_正式名移行を維持": true,
+    "12_簡易診断は問題なしかつread_only": true,
+    "13_無関係シートを保持": true,
+    "14_GAS構文検査合格": true,
+    "15_Rena使用中0件シート生成": true,
+    "16_AiからRenaへBody12_Head10_表情3を複製": true,
+    "17_複製だけでは一覧を更新しない": true,
+    "18_動的行追加後もB_C_D_E境界を認識": true,
+    "19_Rena衣装コード変更はRenaだけへ反映": true,
+    "20_Rena表情コード変更はRenaだけへ反映": true,
+    "21_Ai23件に回帰なし": true,
+    "22_キャラクター間混入0件": true,
+    "23_重複_同一_未登録_空欄を安全停止": true,
+    "24_Narumi0件シートの非表示再利用": true,
+    "25_Body0_Head0_設定混入を診断": true,
+    "26_保存失敗時に複製値と追加行を巻き戻す": true,
+    "27_動的行追加後の数式参照を再計算": true,
+    "28_旧共通表情をAi固有として23件維持": true,
+    "29_Ai_Rena_Narumi_すべての表示切替": true,
+    "30_切替前後で値_数式_入力規則_使用状態を保持": true,
+    "31_Rena表示中もAi23_Rena23を生成": true,
+    "32_非表示定義を診断_重複検査": true,
+    "33_動的行を含むキャラクター列プルダウン": true,
+    "34_Aコード変更で候補更新_無効選択はすべて": true,
+    "35_レイアウト更新でA_F値と一覧を保持": true,
+    "36_誤確認文字列は変更0": true,
+    "37_退避失敗時は初期化0": true,
+    "38_退避成功後だけ設定を初期化": true,
+    "39_退避名衝突を連番化して非表示": true,
+    "40_初期化途中失敗で退避を保持": true,
+    "41_Body_Head_表情_目パチ_キャラクター行を追加": true,
+    "42_空き枠を優先して不足時だけ2行拡張": true,
+    "43_選択キャラクターを追加行へ自動設定": true,
+    "44_すべて選択中のキャラクター別追加を安全停止": true,
+    "45_追加後もAi既存23件を完全維持": true,
+    "46_追加Body1件だけを24件目として生成": true,
+    "47_最終ファイル名完全一致で1件除外": true,
+    "48_似た別名は除外せず保持": true,
+    "49_除外無効化で23件へ復元": true,
+    "50_除外異常と未一致を診断": true,
+    "51_A_F全追加経路で空き枠外を変更しない": true,
+    "52_A_F全追加経路で満杯時は2物理行だけ挿入": true,
+    "53_満杯時も後続内容と書式を再生成しない": true,
+    "54_通常追加から設定全体更新を呼ばない": true,
+    "55_追加メニューのflushは末尾1回": true,
+    "56_個別除外の入力規則も対象1行だけ更新": true,
+    "57_未選択とすべてで設定M5へ誘導": true,
+    "58_局所更新後もAi23件_Rena定義_無関係シートを保持": true,
+    "59_完全初期化後に編集対象ラベルをA5_L6へ復元": true,
+    "60_完全初期化後に選択欄をM5_X6へ復元": true,
+    "61_完全初期化後の編集対象初期値はAi": true,
+    "62_上部5_6行の入力規則はM5だけ": true,
+    "63_上部の不要入力規則を除去し値と数式は保持": true,
+    "64_未選択_すべて_未登録でalertとtoastを表示": true,
+    "65_警告後に設定M5を選択し変更0件": true,
+    "66_初期化回帰修正後も通常追加の局所性能を維持": true,
+    "67_通常初期化からprepare_build_updateを除去": true,
+    "68_通常初期化の背景_罫線_フォント操作0": true,
+    "69_通常初期化の結合_解除操作0": true,
+    "70_通常初期化の行高_列幅_行列構造操作0": true,
+    "71_通常初期化前後の書式_結合_行列寸法が完全一致": true,
+    "72_正式スキーマ不成立時はデータ変更0で退避保持": true,
+    "73_レイアウト修復中は設定を非表示": true,
+    "74_認識済みスキーマの修復は全体描画1回": true,
+    "75_未認識スキーマの再構築も全体描画1回": true,
+    "76_buildSettingsPreviewからupdateSettingsLayout呼出しを除去": true,
+    "77_修復途中失敗時は退避を表示して前面化": true,
+    "78_RangeList_setDataValidation正本0件": true,
+    "79_RangeList_setDataValidationモック実装0件": true,
+    "80_RangeList誤用の負例はTypeError": true,
+    "81_空状態から手動設定なしで初期セットアップ": true,
+    "82_初期セットアップ中は設定を非表示": true,
+    "83_初期セットアップは全体描画1回": true,
+    "84_初期セットアップ後の編集対象はAi": true,
+    "85_初期セットアップ後の上部入力規則はM5だけ": true,
+    "86_Body_Head_表情のキャラクター入力規則が有効": true,
+    "87_入力規則は論理アンカーだけ": true,
+    "88_初期セットアップ後Ai正式名23件完全一致": true,
+    "89_初期セットアップ内部診断は問題なし": true,
+    "90_初期セットアップ再実行は操作0で停止": true,
+    "91_旧設定と既存Ai一覧の衝突は変更前停止": true,
+    "92_初期セットアップ失敗時は新規シートだけ隔離": true,
+    "93_generate初期化修復定義追加で非対応APIなし": true,
+    "94_API修正後も通常初期化の書式操作0": true,
+    "95_初期セットアップは既存Rena一覧と旧共通一覧を不変保持": true,
+    "96_設定と設定_案の併存は正本判断を求め変更前停止": true,
+    "97_基線GASは作業開始SHA256から不変": true,
+    "98_基線ハーネスは作業開始SHA256から不変": true,
+    "99_直接追加前Ai23件": true,
+    "100_直接追加有効化後Ai24件": true,
+    "101_直接追加無効化後Ai23件": true,
+    "102_直接追加再有効化でAi24件": true,
+    "103_直接追加行は1素材1行で入力名完全一致": true,
+    "104_直接追加行に生成数式なし": true,
+    "105_登録直後は一覧を自動再生成しない": true,
+    "106_生成名完全一致と使用中直接追加重複を拒否": true,
+    "107_類似名は2件とも保持": true,
+    "108_Rena直接追加はAiへ混入0": true,
+    "109_直接追加と除外の矛盾を診断": true,
+    "110_直接追加診断はread_only": true,
+    "111_直接追加の空欄_禁止文字_非PNGを拒否": true,
+    "112_直接追加登録は局所更新で全体描画0": true,
+    "113_旧F見出しを正式スキーマとして受理": true,
+    "114_直接追加の処理入力規則は実API互換Range経路": true,
+    "115_開発版は次候補で実機確認済みと表記しない": true,
+    "116_旧1件追加を通常メニューから除去": true,
+    "117_HtmlService内蔵モーダルで別HTML不要": true,
+    "118_表情1列リスト貼付とTSV貼付を両対応": true,
+    "119_Ai表情7件の完成定義を一括登録": true,
+    "120_Rena同一7件はAiへ混入0": true,
+    "121_空き枠内7件は行挿入0回": true,
+    "122_満杯後20件は40物理行を1回挿入": true,
+    "123_不正1行を含むバッチは変更0": true,
+    "124_既存使用中定義との完全一致は既存として変更0": true,
+    "125_すべて選択時は変更0で編集対象要求": true,
+    "126_Body_Head_目パチ_キャラクター一括追加": true,
+    "127_一括追加後も一覧は自動再生成しない": true,
+    "128_表情7件は手動再生成後それぞれ目パチ6件へ展開": true,
+    "129_提供30件リストを1列貼付で登録": true,
+    "130_Anger全角2をAnger2へ正規化": true,
+    "131_保存途中失敗は値と挿入行を巻き戻す": true,
+    "132_1件_7件_20件とも値書込は1ブロック": true,
+    "133_一括追加から背景_罫線_全体clear呼出し0": true,
+    "134_直接追加23_24_23回帰を維持": true,
+    "135_親直接追加候補SHA256は不変": true,
+    "136_親一括登録候補SHA256は不変": true,
+    "137_Aiへ同じ30件を派生27件なしで適用": true,
+    "138_Ai30件初回の内訳合計30": true,
+    "139_Ai同一30件再実行は既存30": true,
+    "140_同一30件再実行の値変更_行挿入0": true,
+    "141_無効表情1件だけを再有効化": true,
+    "142_休眠表情行を一意補完して重複0": true,
+    "143_非空値競合は全件変更0": true,
+    "144_一意に選べない休眠行は全件変更0": true,
+    "145_Renaへ同じ30件を適用してAi混入0": true,
+    "146_Narumiへ同じ30件を適用": true,
+    "147_正規化後バッチ重複を変更前検出": true,
+    "148_Anger全角2で意図しない既存上書き0": true,
+    "149_Body_Head_目パチ_キャラクター再実行は既存扱い": true,
+    "150_Ai30件後も旧正式名23_23を保持": true,
+    "151_再利用後もRangeList_setDataValidation0": true,
+    "152_無関係シート変更0": true,
+    "153_旧1件追加を通常メニューへ戻していない": true,
+    "154_使用OFFとHead0の依頼用ボード阻害を通知": true,
+    "155_基線_直接追加_一括候補の3系統不変": true,
+    "156_Ai依頼用ボード185名は全件一意かつ有効PNG名": true,
+    "157_命名ルールはBody_Head各5要素を1回ずつ使用": true,
+    "158_Body命名順変更が全Body名へ反映": true,
+    "159_Head命名順変更が全Head名へ反映": true,
+    "160_命名順を戻すと正式23名へ復元": true,
+    "161_直接追加名は命名順変更で不変": true,
+    "162_古い除外名を簡易診断で検出": true,
+    "163_差分キーは命名順変更前後で不変": true,
+    "164_差分の共通_固有_不足_OFFを記号と色で表示": true,
+    "165_差分詳細は登録キャラクター列を動的生成": true,
+    "166_直接追加と個別除外を差分で別分類": true,
+    "167_差分詳細へフィルターを作成": true,
+    "168_185件の素材値を1回で一括書込": true,
+    "169_185件の数式書込は件数非依存の6回": true,
+    "170_185件データ領域の結合0": true,
+    "171_185件描画は親候補よりサービス呼出し減": true,
+    "172_使い方シートに完全手順_用途別手引き_注意を収録": true,
+    "173_通常管理シート5枚を初期セットアップ後に表示": true,
+    "174_親冪等一括候補SHA256は不変": true,
+    "175_差分上段の先頭列は表示名で内部キー0": true,
+    "176_差分上段でBody_Head_表情を表示名で判読": true,
+    "177_空表示名は短い利用者向けコードへフォールバック": true,
+    "178_内部構成キーは詳細一覧に保持": true,
+    "179_差分件数_記号_色は表示調整前と一致": true,
+    "180_使い方は最終ファイル名列を操作対象として明示": true,
+    "181_使い方4ステップと素材リスト実例を維持": true
+  }
+}

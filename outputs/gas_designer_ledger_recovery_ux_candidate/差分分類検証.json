@@ -1,0 +1,53 @@
+{
+  "sourceOfTruth": "構造化された設定定義と生成レコード（ファイル名解析ではない）",
+  "dynamicCharacters": [
+    "Ai",
+    "Rena",
+    "Narumi"
+  ],
+  "symbols": {
+    "common": "●",
+    "unique": "◆",
+    "missing": "×",
+    "off": "–"
+  },
+  "sharedBody": {
+    "judgment": "Ai／Rena共通 / Narumi不足",
+    "Ai": "●",
+    "Rena": "●",
+    "Narumi": "×"
+  },
+  "offExpression": {
+    "key": "Expression|Default",
+    "Narumi": "–"
+  },
+  "directAdditionSeparatedAsFixedName": true,
+  "unmatchedExclusionMarked": true,
+  "logicalKeysOrderIndependent": true,
+  "filterCreated": true,
+  "notice": "定義上の差分。実PNGの存在確認ではない",
+  "upperBlocks": {
+    "firstColumn": "表示名",
+    "bodyExample": "共通制服・耐久4・下着あり・濡れなし",
+    "headExample": "共通Head",
+    "expressionExample": "通常",
+    "internalCompositionKeysVisible": 0,
+    "blankDisplayNameFallback": "SHORT_CODE"
+  },
+  "detailList": {
+    "internalCompositionKeysPreserved": true,
+    "filterCreated": true
+  },
+  "symbolColors": {
+    "common": "#D9E8FF",
+    "unique": "#FFE1B8",
+    "missing": "#FDE2E2",
+    "off": "#E8EBF0"
+  },
+  "blockRows": {
+    "body": 2,
+    "head": 2,
+    "expressions": 2,
+    "detail": 12
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "evidenceKind": "ローカルAPI忠実モック操作数（実Google Sheetsの速度保証ではない）",
+  "expression1": {
+    "serviceCalls": 47,
+    "callsByType": {
+      "range": 19,
+      "read": 18,
+      "merge": 5,
+      "value": 1,
+      "rangeList": 1,
+      "rangeListGetRanges": 1,
+      "validationSet": 1,
+      "visibility": 1
+    },
+    "valueWriteCalls": 1,
+    "insertionCalls": 0
+  },
+  "expression7": {
+    "serviceCalls": 95,
+    "callsByType": {
+      "range": 43,
+      "read": 18,
+      "merge": 29,
+      "value": 1,
+      "rangeList": 1,
+      "rangeListGetRanges": 1,
+      "validationSet": 1,
+      "visibility": 1
+    },
+    "valueWriteCalls": 1,
+    "insertionCalls": 0
+  },
+  "expression20NoVacancy": {
+    "serviceCalls": 203,
+    "callsByType": {
+      "range": 96,
+      "read": 16,
+      "structure": 1,
+      "merge": 82,
+      "copyFormat": 1,
+      "validationSet": 2,
+      "rowHeight": 1,
+      "value": 1,
+      "rangeList": 1,
+      "rangeListGetRanges": 1,
+      "visibility": 1
+    },
+    "valueWriteCalls": 1,
+    "insertionCalls": 1,
+    "insertedPhysicalRows": 40
+  },
+  "repeatedWholeLayoutDraws": 0
+}

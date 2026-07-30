@@ -1,0 +1,5214 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const assert = require('node:assert/strict');
+const { performance } = require('node:perf_hooks');
+
+const { Canvas, loadImage } = require(path.join(
+  process.env.CODEX_NODE_MODULES,
+  '@oai',
+  'artifact-tool',
+  'node_modules',
+  'skia-canvas',
+));
+
+const gasPath = process.argv[2];
+const outputDir = process.argv[3];
+if (!gasPath || !outputDir) {
+  throw new Error('Usage: node test_and_render.cjs <gas-path> <output-dir>');
+}
+fs.mkdirSync(outputDir, { recursive: true });
+[
+  '統合ゲート.md',
+  '次工程Prompt_基線受入後の統合判定.md',
+].forEach((staleFilename) => {
+  fs.rmSync(path.join(outputDir, staleFilename), { force: true });
+});
+
+const BASELINE_SHA256_AT_START = '67E9C2EF818C9D1A3ABF472F7A667A037FE70375D1F42E81FF2B6ED95759619B';
+const BASELINE_HARNESS_SHA256_AT_START = '79DA9F6275EF67FF9783956682A048818121E90267B9FDCDE5D3F2B2238F76C4';
+const PARENT_DIRECT_ADD_SHA256 = 'D24A15CE2983FB91D901D0328D85071FEB9883EF9F9F3ED49E919C402BDADDCF';
+const repoRoot = path.resolve(outputDir, '..', '..');
+const baselineGasPath = process.env.BASELINE_GAS_PATH
+  || path.join(repoRoot, 'src', 'character_asset_sheet_preview.gs');
+const baselineHarnessPath = process.env.BASELINE_HARNESS_PATH
+  || path.join(repoRoot, 'tests', 'test_and_render.cjs');
+const parentDirectAddPath = process.env.PARENT_CANDIDATE_GAS_PATH
+  || path.join(
+    repoRoot,
+    'candidates',
+    'direct-add',
+    'character_asset_sheet_direct_add_candidate.gs',
+  );
+const sha256File = (filePath) => crypto
+  .createHash('sha256')
+  .update(fs.readFileSync(filePath))
+  .digest('hex')
+  .toUpperCase();
+const baselineGasSha256AtVerification = sha256File(baselineGasPath);
+const baselineHarnessSha256AtVerification = sha256File(baselineHarnessPath);
+const parentDirectAddSha256AtVerification = sha256File(parentDirectAddPath);
+assert.equal(baselineGasSha256AtVerification, BASELINE_SHA256_AT_START);
+assert.equal(
+  baselineHarnessSha256AtVerification,
+  BASELINE_HARNESS_SHA256_AT_START,
+);
+assert.equal(parentDirectAddSha256AtVerification, PARENT_DIRECT_ADD_SHA256);
+
+let activeServiceMetrics = null;
+function beginServiceMetrics() {
+  activeServiceMetrics = { calls: {}, touchedCells: new Set(), maxMutationCells: 0 };
+}
+function recordServiceCall(category, range = null, cellCount = 0) {
+  if (!activeServiceMetrics) return;
+  activeServiceMetrics.calls[category] = (activeServiceMetrics.calls[category] || 0) + 1;
+  const count = range ? range.rows * range.columns : cellCount;
+  activeServiceMetrics.maxMutationCells = Math.max(activeServiceMetrics.maxMutationCells, count || 0);
+  if (range) {
+    for (let row = range.row; row < range.row + range.rows; row += 1) {
+      for (let column = range.column; column < range.column + range.columns; column += 1) {
+        activeServiceMetrics.touchedCells.add(`${row}:${column}`);
+      }
+    }
+  }
+}
+function endServiceMetrics() {
+  const result = activeServiceMetrics;
+  activeServiceMetrics = null;
+  return {
+    calls: result.calls,
+    totalCalls: Object.values(result.calls).reduce((sum, value) => sum + value, 0),
+    touchedCells: result.touchedCells.size,
+    maxMutationCells: result.maxMutationCells,
+  };
+}
+
+function columnName(column) {
+  let value = column;
+  let result = '';
+  while (value > 0) {
+    value -= 1;
+    result = String.fromCharCode(65 + (value % 26)) + result;
+    value = Math.floor(value / 26);
+  }
+  return result;
+}
+
+function columnNumber(name) {
+  return String(name || '').toUpperCase().split('').reduce(
+    (value, character) => value * 26 + character.charCodeAt(0) - 64,
+    0,
+  );
+}
+
+function rangesOverlap(a, b) {
+  return !(
+    a.row + a.rows <= b.row
+    || b.row + b.rows <= a.row
+    || a.column + a.columns <= b.column
+    || b.column + b.columns <= a.column
+  );
+}
+
+class MockRange {
+  constructor(sheet, row, column, rows = 1, columns = 1) {
+    this.sheet = sheet;
+    this.row = row;
+    this.column = column;
+    this.rows = rows;
+    this.columns = columns;
+  }
+
+  forEachCell(callback) {
+    for (let row = this.row; row < this.row + this.rows; row += 1) {
+      for (let column = this.column; column < this.column + this.columns; column += 1) {
+        callback(this.sheet.cell(row, column));
+      }
+    }
+    return this;
+  }
+
+  merge() {
+    this.sheet.merges.push({
+      row: this.row,
+      column: this.column,
+      rows: this.rows,
+      columns: this.columns,
+    });
+    return this;
+  }
+
+  breakApart() {
+    const target = {
+      row: this.row,
+      column: this.column,
+      rows: this.rows,
+      columns: this.columns,
+    };
+    this.sheet.merges = this.sheet.merges.filter((merge) => !rangesOverlap(merge, target));
+    return this;
+  }
+
+  setValue(value) {
+    const cell = this.sheet.cell(this.row, this.column);
+    cell.value = value;
+    cell.formula = '';
+    return this;
+  }
+
+  getValue() {
+    return this.sheet.cell(this.row, this.column).value;
+  }
+
+  getValues() {
+    return Array.from({ length: this.rows }, (_, rowOffset) => (
+      Array.from({ length: this.columns }, (_, columnOffset) => (
+        this.sheet.cell(this.row + rowOffset, this.column + columnOffset).value
+      ))
+    ));
+  }
+
+  setValues(values) {
+    assert.equal(values.length, this.rows);
+    values.forEach((rowValues, rowOffset) => {
+      assert.equal(rowValues.length, this.columns);
+      rowValues.forEach((value, columnOffset) => {
+        const cell = this.sheet.cell(
+          this.row + rowOffset,
+          this.column + columnOffset,
+        );
+        if (typeof value === 'string' && value.startsWith('=')) {
+          cell.value = '';
+          cell.formula = value;
+        } else {
+          cell.value = value;
+          cell.formula = '';
+        }
+      });
+    });
+    return this;
+  }
+
+  getDisplayValues() {
+    return this.getValues().map((row) => row.map((value) => String(value == null ? '' : value)));
+  }
+
+  getFormulas() {
+    return Array.from({ length: this.rows }, (_, rowOffset) => (
+      Array.from({ length: this.columns }, (_, columnOffset) => (
+        this.sheet.cell(this.row + rowOffset, this.column + columnOffset).formula
+      ))
+    ));
+  }
+
+  setFormula(formula) {
+    this.sheet.cell(this.row, this.column).formula = formula;
+    return this;
+  }
+
+  clearContent() {
+    return this.forEachCell((cell) => {
+      cell.value = '';
+      cell.formula = '';
+    });
+  }
+
+  copyTo(destination, pasteType = 'PASTE_NORMAL') {
+    for (let rowOffset = 0; rowOffset < this.rows; rowOffset += 1) {
+      for (let columnOffset = 0; columnOffset < this.columns; columnOffset += 1) {
+        const source = this.sheet.cell(this.row + rowOffset, this.column + columnOffset);
+        const target = destination.sheet.cell(
+          destination.row + rowOffset,
+          destination.column + columnOffset,
+        );
+        if (pasteType === 'PASTE_NORMAL') {
+          target.value = source.value;
+          target.formula = source.formula;
+          target.style = JSON.parse(JSON.stringify(source.style));
+          target.dataValidation = source.dataValidation == null
+            ? undefined
+            : JSON.parse(JSON.stringify(source.dataValidation));
+        } else if (pasteType === 'PASTE_FORMAT') {
+          target.style = JSON.parse(JSON.stringify(source.style));
+        } else if (pasteType === 'PASTE_DATA_VALIDATION') {
+          target.dataValidation = source.dataValidation == null
+            ? undefined
+            : JSON.parse(JSON.stringify(source.dataValidation));
+        }
+      }
+    }
+    return destination;
+  }
+
+  copyFormatToRange(destinationSheet, column, columnEnd, row, rowEnd) {
+    for (let targetRow = row; targetRow <= rowEnd; targetRow += 1) {
+      for (let targetColumn = column; targetColumn <= columnEnd; targetColumn += 1) {
+        const sourceRow = this.row + ((targetRow - row) % this.rows);
+        const sourceColumn = this.column + ((targetColumn - column) % this.columns);
+        destinationSheet.cell(targetRow, targetColumn).style = JSON.parse(JSON.stringify(
+          this.sheet.cell(sourceRow, sourceColumn).style,
+        ));
+      }
+    }
+  }
+
+  getA1Notation() {
+    const start = `${columnName(this.column)}${this.row}`;
+    if (this.rows === 1 && this.columns === 1) return start;
+    const end = `${columnName(this.column + this.columns - 1)}${this.row + this.rows - 1}`;
+    return `${start}:${end}`;
+  }
+
+  setBackground(value) { return this.forEachCell((cell) => { cell.style.background = value; }); }
+  setFontFamily(value) { return this.forEachCell((cell) => { cell.style.fontFamily = value; }); }
+  setFontColor(value) { return this.forEachCell((cell) => { cell.style.fontColor = value; }); }
+  setFontSize(value) { return this.forEachCell((cell) => { cell.style.fontSize = value; }); }
+  setFontWeight(value) { return this.forEachCell((cell) => { cell.style.fontWeight = value; }); }
+  setHorizontalAlignment(value) { return this.forEachCell((cell) => { cell.style.align = value; }); }
+  setVerticalAlignment(value) { return this.forEachCell((cell) => { cell.style.verticalAlign = value; }); }
+  setWrap(value) { return this.forEachCell((cell) => { cell.style.wrap = value; }); }
+  setDataValidation(value) {
+    this.sheet.cell(this.row, this.column).dataValidation = value;
+    return this;
+  }
+  setDataValidations(values) {
+    assert.equal(values.length, this.rows);
+    values.forEach((rowValues, rowOffset) => {
+      assert.equal(rowValues.length, this.columns);
+      rowValues.forEach((value, columnOffset) => {
+        this.sheet.cell(
+          this.row + rowOffset,
+          this.column + columnOffset,
+        ).dataValidation = value == null ? undefined : value;
+      });
+    });
+    return this;
+  }
+  getDataValidations() {
+    return Array.from({ length: this.rows }, (_, rowOffset) => (
+      Array.from({ length: this.columns }, (_, columnOffset) => {
+        const value = this.sheet.cell(
+          this.row + rowOffset,
+          this.column + columnOffset,
+        ).dataValidation;
+        return value == null ? null : JSON.parse(JSON.stringify(value));
+      })
+    ));
+  }
+  clearDataValidations() {
+    return this.forEachCell((cell) => { cell.dataValidation = undefined; });
+  }
+  getSheet() { return this.sheet; }
+  getRow() { return this.row; }
+  getColumn() { return this.column; }
+  getNumRows() { return this.rows; }
+  getNumColumns() { return this.columns; }
+  activate() {
+    if (this.sheet.spreadsheet) {
+      this.sheet.spreadsheet.activeSheet = this.sheet;
+      this.sheet.spreadsheet.activeRange = this.getA1Notation();
+    }
+    return this;
+  }
+  setBorder() { return this; }
+}
+
+class MockRangeList {
+  constructor(sheet, ranges) {
+    this.sheet = sheet;
+    this.ranges = ranges;
+  }
+
+  clearDataValidations() {
+    recordServiceCall('validationClear', null, this.ranges.length);
+    this.ranges.forEach((range) => {
+      range.forEachCell((cell) => { cell.dataValidation = undefined; });
+      if (activeServiceMetrics) {
+        for (let row = range.row; row < range.row + range.rows; row += 1) {
+          for (let column = range.column; column < range.column + range.columns; column += 1) {
+            activeServiceMetrics.touchedCells.add(`${row}:${column}`);
+          }
+        }
+      }
+    });
+    return this;
+  }
+
+  clearContent() {
+    recordServiceCall('value', null, this.ranges.length);
+    this.ranges.forEach((range) => {
+      const cell = range.sheet.cell(range.row, range.column);
+      cell.value = '';
+      cell.formula = '';
+      if (activeServiceMetrics) activeServiceMetrics.touchedCells.add(`${range.row}:${range.column}`);
+    });
+    return this;
+  }
+
+  setValue(value) {
+    recordServiceCall('value', null, this.ranges.length);
+    this.ranges.forEach((range) => {
+      const cell = range.sheet.cell(range.row, range.column);
+      cell.value = value;
+      cell.formula = '';
+      if (activeServiceMetrics) activeServiceMetrics.touchedCells.add(`${range.row}:${range.column}`);
+    });
+    return this;
+  }
+
+  getRanges() {
+    recordServiceCall('rangeListGetRanges', null, this.ranges.length);
+    return [...this.ranges];
+  }
+}
+
+class MockSheet {
+  constructor(name, rows = 1000, columns = 26) {
+    this.name = name;
+    this.maxRows = rows;
+    this.maxColumns = columns;
+    this.cells = new Map();
+    this.merges = [];
+    this.hiddenRows = new Set();
+    this.columnWidths = new Map();
+    this.rowHeights = new Map();
+    this.frozenRows = 0;
+    this.frozenColumns = 0;
+    this.visible = true;
+    this.spreadsheet = null;
+  }
+
+  key(row, column) { return `${row}:${column}`; }
+
+  cell(row, column) {
+    const key = this.key(row, column);
+    if (!this.cells.has(key)) {
+      this.cells.set(key, {
+        value: '',
+        formula: '',
+        style: {
+          background: '#FFFFFF',
+          fontColor: '#1F2937',
+          fontFamily: 'Noto Sans JP',
+          fontSize: 10,
+          fontWeight: 'normal',
+          align: 'left',
+          verticalAlign: 'middle',
+          wrap: true,
+        },
+      });
+    }
+    return this.cells.get(key);
+  }
+
+  getName() { return this.name; }
+  setName(name) {
+    if (this.spreadsheet) {
+      const existing = this.spreadsheet.getSheetByName(name);
+      if (existing && existing !== this) throw new Error(`Sheet already exists: ${name}`);
+      this.spreadsheet.sheets.delete(this.name);
+      this.name = name;
+      this.spreadsheet.sheets.set(this.name, this);
+    } else {
+      this.name = name;
+    }
+    return this;
+  }
+  getRange(row, column, rows = 1, columns = 1) { return new MockRange(this, row, column, rows, columns); }
+  getRangeList(notations) {
+    const ranges = (notations || []).map((notation) => {
+      const match = String(notation).match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i);
+      if (!match) throw new Error(`Unsupported A1 notation: ${notation}`);
+      const startRow = Number(match[2]);
+      const startColumn = columnNumber(match[1]);
+      const endRow = match[4] ? Number(match[4]) : startRow;
+      const endColumn = match[3] ? columnNumber(match[3]) : startColumn;
+      return this.getRange(
+        startRow,
+        startColumn,
+        endRow - startRow + 1,
+        endColumn - startColumn + 1,
+      );
+    });
+    return new MockRangeList(this, ranges);
+  }
+  getMaxRows() { return this.maxRows; }
+  getMaxColumns() { return this.maxColumns; }
+  getImages() { return []; }
+  setTabColor() { return this; }
+  setHiddenGridlines() { return this; }
+  setFrozenRows(value) { this.frozenRows = value; return this; }
+  setFrozenColumns(value) { this.frozenColumns = value; return this; }
+  showSheet() { this.visible = true; return this; }
+  hideSheet() { this.visible = false; return this; }
+  isSheetHidden() { return !this.visible; }
+  activate() {
+    if (this.spreadsheet) this.spreadsheet.activeSheet = this;
+    return this;
+  }
+  isRowHiddenByUser(row) { return this.hiddenRows.has(row); }
+  copyTo(spreadsheet) {
+    let index = 1;
+    let candidate = `Copy of ${this.name}`;
+    while (spreadsheet.getSheetByName(candidate)) {
+      index += 1;
+      candidate = `Copy of ${this.name} ${index}`;
+    }
+    const clone = cloneMockSheet(this, candidate);
+    return spreadsheet.addSheet(clone);
+  }
+
+  setColumnWidth(column, width) {
+    this.columnWidths.set(column, width);
+    return this;
+  }
+
+  setRowHeight(row, height) {
+    this.rowHeights.set(row, height);
+    return this;
+  }
+
+  getRowHeight(row) { return this.rowHeights.get(row) || 20; }
+
+  setColumnWidths(start, count, width) {
+    for (let column = start; column < start + count; column += 1) this.columnWidths.set(column, width);
+    return this;
+  }
+
+  setRowHeights(start, count, height) {
+    for (let row = start; row < start + count; row += 1) this.rowHeights.set(row, height);
+    return this;
+  }
+
+  showRows(start, count) {
+    for (let row = start; row < start + count; row += 1) this.hiddenRows.delete(row);
+    return this;
+  }
+
+  hideRows(start, count) {
+    for (let row = start; row < start + count; row += 1) this.hiddenRows.add(row);
+    return this;
+  }
+
+  showColumns() { return this; }
+
+  clear() {
+    this.cells.clear();
+    this.merges = [];
+    this.hiddenRows.clear();
+    return this;
+  }
+
+  insertRowsAfter(after, count) { return this.insertRowsBefore(after + 1, count); }
+  insertRowsBefore(before, count) {
+    const shiftedCells = new Map();
+    [...this.cells.entries()].forEach(([key, cell]) => {
+      const [row, column] = key.split(':').map(Number);
+      const shiftedRow = row >= before ? row + count : row;
+      shiftedCells.set(this.key(shiftedRow, column), cell);
+    });
+    this.cells = shiftedCells;
+    this.merges = this.merges.map((merge) => ({
+      ...merge,
+      row: merge.row >= before ? merge.row + count : merge.row,
+    }));
+    this.hiddenRows = new Set(
+      [...this.hiddenRows].map((row) => (row >= before ? row + count : row)),
+    );
+    this.rowHeights = new Map(
+      [...this.rowHeights.entries()].map(([row, height]) => [
+        row >= before ? row + count : row,
+        height,
+      ]),
+    );
+    this.maxRows += count;
+    return this;
+  }
+  insertColumnsAfter(_after, count) { this.maxColumns += count; return this; }
+
+  deleteRows(start, count) {
+    const end = start + count - 1;
+    const shiftedCells = new Map();
+    [...this.cells.entries()].forEach(([key, cell]) => {
+      const [row, column] = key.split(':').map(Number);
+      if (row >= start && row <= end) return;
+      const shiftedRow = row > end ? row - count : row;
+      shiftedCells.set(this.key(shiftedRow, column), cell);
+    });
+    this.cells = shiftedCells;
+    this.merges = this.merges
+      .filter((merge) => merge.row < start || merge.row > end)
+      .map((merge) => ({
+        ...merge,
+        row: merge.row > end ? merge.row - count : merge.row,
+      }));
+    this.hiddenRows = new Set(
+      [...this.hiddenRows]
+        .filter((row) => row < start || row > end)
+        .map((row) => (row > end ? row - count : row)),
+    );
+    this.rowHeights = new Map(
+      [...this.rowHeights.entries()]
+        .filter(([row]) => row < start || row > end)
+        .map(([row, height]) => [row > end ? row - count : row, height]),
+    );
+    this.maxRows -= count;
+    return this;
+  }
+
+  deleteColumns(start, count) {
+    assert.equal(start + count - 1, this.maxColumns, 'Mock supports tail column deletion only');
+    this.maxColumns -= count;
+    for (const key of [...this.cells.keys()]) {
+      if (Number(key.split(':')[1]) > this.maxColumns) this.cells.delete(key);
+    }
+    return this;
+  }
+}
+
+class MockSpreadsheet {
+  constructor() {
+    this.sheets = new Map();
+    this.activeSheet = null;
+    this.activeRange = '';
+  }
+  getSheetByName(name) { return this.sheets.get(name) || null; }
+  addSheet(sheet) {
+    if (this.sheets.has(sheet.name)) throw new Error(`Sheet already exists: ${sheet.name}`);
+    sheet.spreadsheet = this;
+    this.sheets.set(sheet.name, sheet);
+    return sheet;
+  }
+  insertSheet(name) {
+    const sheet = this.addSheet(new MockSheet(name));
+    this.activeSheet = sheet;
+    return sheet;
+  }
+  deleteSheet(sheet) {
+    this.sheets.delete(sheet.getName());
+    if (this.activeSheet === sheet) this.activeSheet = null;
+  }
+  getSheets() { return [...this.sheets.values()]; }
+  setActiveSheet(sheet) { this.activeSheet = sheet; return sheet; }
+  toast() {}
+}
+
+class MockDataValidationBuilder {
+  constructor() { this.rule = {}; }
+  requireValueInList(values, showDropdown) {
+    this.rule.values = [...values];
+    this.rule.showDropdown = showDropdown;
+    return this;
+  }
+  setAllowInvalid(value) { this.rule.allowInvalid = value; return this; }
+  build() { return JSON.parse(JSON.stringify(this.rule)); }
+}
+
+const rangeListContractProbe = new MockSheet('RangeList契約確認', 5, 5)
+  .getRangeList(['A1', 'C3']);
+assert.equal(typeof rangeListContractProbe.setDataValidation, 'undefined');
+assert.throws(
+  () => rangeListContractProbe.setDataValidation({ values: ['誤用'] }),
+  TypeError,
+);
+
+function instrumentRangeMethod(name, category, mutation = true) {
+  const original = MockRange.prototype[name];
+  MockRange.prototype[name] = function instrumentedRangeMethod(...args) {
+    recordServiceCall(category, mutation ? this : null);
+    return original.apply(this, args);
+  };
+}
+
+['setValue', 'setValues', 'setFormula', 'clearContent'].forEach((name) => (
+  instrumentRangeMethod(name, 'value')
+));
+instrumentRangeMethod('setBackground', 'setBackground');
+instrumentRangeMethod('setBorder', 'setBorder');
+[
+  'setFontFamily', 'setFontColor', 'setFontSize', 'setFontWeight',
+  'setHorizontalAlignment', 'setVerticalAlignment', 'setWrap',
+].forEach((name) => instrumentRangeMethod(name, 'formatOther'));
+['merge', 'breakApart'].forEach((name) => instrumentRangeMethod(name, 'merge'));
+['setDataValidation', 'setDataValidations'].forEach((name) => (
+  instrumentRangeMethod(name, 'validationSet')
+));
+instrumentRangeMethod('clearDataValidations', 'validationClear');
+['getValue', 'getValues', 'getDisplayValues', 'getFormulas', 'getDataValidations'].forEach((name) => (
+  instrumentRangeMethod(name, 'read', false)
+));
+const originalRangeCopyTo = MockRange.prototype.copyTo;
+MockRange.prototype.copyTo = function instrumentedCopyTo(destination, pasteType, ...rest) {
+  const category = pasteType === 'PASTE_FORMAT'
+    ? 'copyFormat'
+    : pasteType === 'PASTE_DATA_VALIDATION'
+      ? 'copyValidation'
+      : 'copyNormal';
+  recordServiceCall(category, destination);
+  return originalRangeCopyTo.call(this, destination, pasteType, ...rest);
+};
+const originalCopyFormatToRange = MockRange.prototype.copyFormatToRange;
+MockRange.prototype.copyFormatToRange = function instrumentedCopyFormatToRange(
+  destinationSheet,
+  column,
+  columnEnd,
+  row,
+  rowEnd,
+) {
+  recordServiceCall('copyFormat', null, (columnEnd - column + 1) * (rowEnd - row + 1));
+  return originalCopyFormatToRange.call(
+    this,
+    destinationSheet,
+    column,
+    columnEnd,
+    row,
+    rowEnd,
+  );
+};
+
+function instrumentSheetMethod(name, category, cellCountFromArgs = null) {
+  const original = MockSheet.prototype[name];
+  MockSheet.prototype[name] = function instrumentedSheetMethod(...args) {
+    const cellCount = cellCountFromArgs ? cellCountFromArgs.call(this, ...args) : 0;
+    recordServiceCall(category, null, cellCount);
+    return original.apply(this, args);
+  };
+}
+
+instrumentSheetMethod('getRange', 'range');
+instrumentSheetMethod('getRangeList', 'rangeList');
+instrumentSheetMethod('insertRowsBefore', 'structure', function insertedCells(_before, count) {
+  return count * this.maxColumns;
+});
+instrumentSheetMethod('insertColumnsAfter', 'structure', function insertedColumnCells(_after, count) {
+  return count * this.maxRows;
+});
+instrumentSheetMethod('deleteRows', 'structure', function deletedRowCells(_start, count) {
+  return count * this.maxColumns;
+});
+instrumentSheetMethod('deleteColumns', 'structure', function deletedColumnCells(_start, count) {
+  return count * this.maxRows;
+});
+instrumentSheetMethod('showRows', 'visibility', function visibleCells(_start, count) {
+  return count * this.maxColumns;
+});
+instrumentSheetMethod('hideRows', 'visibility', function hiddenCells(_start, count) {
+  return count * this.maxColumns;
+});
+instrumentSheetMethod('showColumns', 'visibility');
+instrumentSheetMethod('showSheet', 'visibility');
+instrumentSheetMethod('hideSheet', 'visibility');
+instrumentSheetMethod('clear', 'clearSheet', function clearedSheetCells() {
+  return this.maxRows * this.maxColumns;
+});
+instrumentSheetMethod('copyTo', 'sheetCopy');
+instrumentSheetMethod('setRowHeight', 'rowHeight');
+instrumentSheetMethod('setRowHeights', 'rowHeight');
+instrumentSheetMethod('setColumnWidth', 'columnWidth');
+instrumentSheetMethod('setColumnWidths', 'columnWidth');
+
+function instrumentSpreadsheetMethod(name, category) {
+  const original = MockSpreadsheet.prototype[name];
+  MockSpreadsheet.prototype[name] = function instrumentedSpreadsheetMethod(...args) {
+    recordServiceCall(category);
+    return original.apply(this, args);
+  };
+}
+
+instrumentSpreadsheetMethod('getSheetByName', 'spreadsheetRead');
+instrumentSpreadsheetMethod('getSheets', 'spreadsheetRead');
+instrumentSpreadsheetMethod('insertSheet', 'sheetStructure');
+instrumentSpreadsheetMethod('deleteSheet', 'sheetStructure');
+instrumentSpreadsheetMethod('setActiveSheet', 'spreadsheetNavigation');
+
+function snapshotSheet(sheet) {
+  const cells = [...sheet.cells.entries()]
+    .filter(([, cell]) => cell.value !== '' || cell.formula !== '')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, cell]) => [key, cell.value, cell.formula, cell.dataValidation || null, cell.style]);
+  return JSON.stringify({ cells, merges: sheet.merges, hiddenRows: [...sheet.hiddenRows].sort((a, b) => a - b) });
+}
+
+function fullSnapshotSheet(sheet) {
+  const cells = [...sheet.cells.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, cell]) => [key, cell.value, cell.formula, cell.dataValidation || null, cell.style]);
+  return JSON.stringify({
+    cells,
+    merges: sheet.merges,
+    hiddenRows: [...sheet.hiddenRows].sort((a, b) => a - b),
+    columnWidths: [...sheet.columnWidths.entries()].sort(([a], [b]) => a - b),
+    rowHeights: [...sheet.rowHeights.entries()].sort(([a], [b]) => a - b),
+    frozenRows: sheet.frozenRows,
+    frozenColumns: sheet.frozenColumns,
+    maxRows: sheet.maxRows,
+    maxColumns: sheet.maxColumns,
+  });
+}
+
+function structureAndFormattingSnapshot(sheet) {
+  const cellStyles = [...sheet.cells.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, cell]) => [key, cell.style]);
+  return JSON.stringify({
+    cellStyles,
+    merges: sheet.merges,
+    hiddenRows: [...sheet.hiddenRows].sort((a, b) => a - b),
+    columnWidths: [...sheet.columnWidths.entries()].sort(([a], [b]) => a - b),
+    rowHeights: [...sheet.rowHeights.entries()].sort(([a], [b]) => a - b),
+    frozenRows: sheet.frozenRows,
+    frozenColumns: sheet.frozenColumns,
+    maxRows: sheet.maxRows,
+    maxColumns: sheet.maxColumns,
+  });
+}
+
+function snapshotSheetDataAndFormat(sheet) {
+  const snapshot = JSON.parse(fullSnapshotSheet(sheet));
+  delete snapshot.hiddenRows;
+  return JSON.stringify(snapshot);
+}
+
+function snapshotManagedSettingsContent(sheet) {
+  return JSON.stringify(
+    [...sheet.cells.entries()]
+      .filter(([key, cell]) => {
+        const row = Number(key.split(':')[0]);
+        return row >= 7 && (cell.value !== '' || cell.formula !== '');
+      })
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, cell]) => [key, cell.value, cell.formula]),
+  );
+}
+
+function snapshotManagedSettingsDataAndValidation(sheet) {
+  return JSON.stringify(
+    [...sheet.cells.entries()]
+      .filter(([key, cell]) => {
+        const row = Number(key.split(':')[0]);
+        return row >= 7
+          && (cell.value !== '' || cell.formula !== '' || cell.dataValidation != null);
+      })
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, cell]) => [key, cell.value, cell.formula, cell.dataValidation || null]),
+  );
+}
+
+function cloneMockSheet(sheet, name = sheet.getName()) {
+  const clone = new MockSheet(name, sheet.maxRows, sheet.maxColumns);
+  clone.cells = new Map(
+    [...sheet.cells.entries()].map(([key, cell]) => [key, JSON.parse(JSON.stringify(cell))]),
+  );
+  clone.merges = JSON.parse(JSON.stringify(sheet.merges));
+  clone.hiddenRows = new Set([...sheet.hiddenRows]);
+  clone.columnWidths = new Map([...sheet.columnWidths.entries()]);
+  clone.rowHeights = new Map([...sheet.rowHeights.entries()]);
+  clone.frozenRows = sheet.frozenRows;
+  clone.frozenColumns = sheet.frozenColumns;
+  clone.visible = sheet.visible;
+  return clone;
+}
+
+function normalizedSnapshotWithoutInsertedRows(sheet, insertAt, count) {
+  const insertEnd = insertAt + count - 1;
+  const shiftRow = (row) => (row > insertEnd ? row - count : row);
+  const cells = [...sheet.cells.entries()]
+    .map(([key, cell]) => {
+      const [row, column] = key.split(':').map(Number);
+      if (row >= insertAt && row <= insertEnd) return null;
+      return [`${shiftRow(row)}:${column}`, cell.value, cell.formula, cell.dataValidation || null, cell.style];
+    })
+    .filter(Boolean)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const merges = sheet.merges
+    .filter((merge) => merge.row < insertAt || merge.row > insertEnd)
+    .map((merge) => ({ ...merge, row: shiftRow(merge.row) }));
+  const hiddenRows = [...sheet.hiddenRows]
+    .filter((row) => row < insertAt || row > insertEnd)
+    .map(shiftRow)
+    .sort((a, b) => a - b);
+  const rowHeights = [...sheet.rowHeights.entries()]
+    .filter(([row]) => row < insertAt || row > insertEnd)
+    .map(([row, height]) => [shiftRow(row), height])
+    .sort(([a], [b]) => a - b);
+  return JSON.stringify({
+    cells,
+    merges,
+    hiddenRows,
+    columnWidths: [...sheet.columnWidths.entries()].sort(([a], [b]) => a - b),
+    rowHeights,
+    frozenRows: sheet.frozenRows,
+    frozenColumns: sheet.frozenColumns,
+    maxRows: sheet.maxRows - count,
+    maxColumns: sheet.maxColumns,
+  });
+}
+
+function snapshotWithoutRows(sheet, startRow, count) {
+  const endRow = startRow + count - 1;
+  const cells = [...sheet.cells.entries()]
+    .filter(([key]) => {
+      const row = Number(key.split(':')[0]);
+      return row < startRow || row > endRow;
+    })
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, cell]) => [key, cell.value, cell.formula, cell.dataValidation || null, cell.style]);
+  return JSON.stringify({
+    cells,
+    merges: sheet.merges.filter((merge) => merge.row < startRow || merge.row > endRow),
+    hiddenRows: [...sheet.hiddenRows]
+      .filter((row) => row < startRow || row > endRow)
+      .sort((a, b) => a - b),
+    columnWidths: [...sheet.columnWidths.entries()].sort(([a], [b]) => a - b),
+    rowHeights: [...sheet.rowHeights.entries()]
+      .filter(([row]) => row < startRow || row > endRow)
+      .sort(([a], [b]) => a - b),
+    frozenRows: sheet.frozenRows,
+    frozenColumns: sheet.frozenColumns,
+  });
+}
+
+function dataValidationCoordinates(sheet, startRow, endRow, startColumn, endColumn) {
+  return [...sheet.cells.entries()]
+    .filter(([key, cell]) => {
+      const [row, column] = key.split(':').map(Number);
+      return row >= startRow && row <= endRow
+        && column >= startColumn && column <= endColumn
+        && cell.dataValidation != null;
+    })
+    .map(([key]) => key)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function wrapText(text, maxChars) {
+  const raw = String(text || '');
+  if (!raw) return [];
+  const lines = [];
+  raw.split('\n').forEach((paragraph) => {
+    let rest = paragraph;
+    while (rest.length > maxChars) {
+      lines.push(rest.slice(0, maxChars));
+      rest = rest.slice(maxChars);
+    }
+    lines.push(rest);
+  });
+  return lines;
+}
+
+function renderSheetSvg(sheet, startRow, endRow, startColumn, endColumn) {
+  const visibleRows = [];
+  for (let row = startRow; row <= endRow; row += 1) {
+    if (!sheet.hiddenRows.has(row)) visibleRows.push(row);
+  }
+  const rowY = new Map();
+  let height = 0;
+  visibleRows.forEach((row) => {
+    rowY.set(row, height);
+    height += sheet.rowHeights.get(row) || 20;
+  });
+  const columnX = new Map();
+  let width = 0;
+  for (let column = startColumn; column <= endColumn; column += 1) {
+    columnX.set(column, width);
+    width += sheet.columnWidths.get(column) || 20;
+  }
+
+  const mergeByStart = new Map(sheet.merges.map((merge) => [`${merge.row}:${merge.column}`, merge]));
+  const covered = new Set();
+  sheet.merges.forEach((merge) => {
+    for (let row = merge.row; row < merge.row + merge.rows; row += 1) {
+      for (let column = merge.column; column < merge.column + merge.columns; column += 1) {
+        if (row !== merge.row || column !== merge.column) covered.add(`${row}:${column}`);
+      }
+    }
+  });
+
+  const shapes = [];
+  for (const row of visibleRows) {
+    for (let column = startColumn; column <= endColumn; column += 1) {
+      if (covered.has(`${row}:${column}`)) continue;
+      const merge = mergeByStart.get(`${row}:${column}`);
+      const rowSpan = merge ? merge.rows : 1;
+      const columnSpan = merge ? merge.columns : 1;
+      const rows = Array.from({ length: rowSpan }, (_, offset) => row + offset)
+        .filter((candidate) => visibleRows.includes(candidate));
+      if (!rows.length) continue;
+      const columns = Array.from({ length: columnSpan }, (_, offset) => column + offset)
+        .filter((candidate) => candidate >= startColumn && candidate <= endColumn);
+      if (!columns.length) continue;
+
+      const x = columnX.get(columns[0]);
+      const y = rowY.get(rows[0]);
+      const cellWidth = columns.reduce((sum, candidate) => sum + (sheet.columnWidths.get(candidate) || 20), 0);
+      const cellHeight = rows.reduce((sum, candidate) => sum + (sheet.rowHeights.get(candidate) || 20), 0);
+      const cell = sheet.cell(row, column);
+      shapes.push(`<rect x="${x}" y="${y}" width="${cellWidth}" height="${cellHeight}" fill="${cell.style.background}" stroke="#D9DEE7" stroke-width="1"/>`);
+      if (cell.value !== '') {
+        const fontSize = Number(cell.style.fontSize) || 10;
+        const maxChars = Math.max(1, Math.floor((cellWidth - 10) / Math.max(6, fontSize * 0.62)));
+        const lines = wrapText(cell.value, maxChars).slice(0, Math.max(1, Math.floor(cellHeight / (fontSize + 3))));
+        const anchor = cell.style.align === 'center' ? 'middle' : 'start';
+        const textX = cell.style.align === 'center' ? x + cellWidth / 2 : x + 5;
+        const lineHeight = fontSize + 3;
+        const firstY = y + Math.max(fontSize + 2, (cellHeight - lineHeight * (lines.length - 1)) / 2 + fontSize / 2);
+        const tspans = lines.map((line, index) => `<tspan x="${textX}" y="${firstY + index * lineHeight}">${escapeXml(line)}</tspan>`).join('');
+        shapes.push(`<text text-anchor="${anchor}" font-family="Noto Sans JP, sans-serif" font-size="${fontSize}" font-weight="${cell.style.fontWeight}" fill="${cell.style.fontColor}">${tspans}</text>`);
+      }
+    }
+  }
+  const tabBarHeight = 44;
+  const tabWidth = Math.min(260, Math.max(150, sheet.getName().length * 18 + 36));
+  shapes.push(`<rect x="0" y="${height}" width="${width}" height="${tabBarHeight}" fill="#E8ECF4"/>`);
+  shapes.push(`<rect x="12" y="${height + 6}" width="${tabWidth}" height="${tabBarHeight - 6}" rx="7" fill="#FFFFFF" stroke="#4F6BED" stroke-width="2"/>`);
+  shapes.push(`<text x="28" y="${height + 32}" font-family="Noto Sans JP, sans-serif" font-size="15" font-weight="bold" fill="#1F2937">${escapeXml(sheet.getName())}</text>`);
+  const totalHeight = height + tabBarHeight;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalHeight}" viewBox="0 0 ${width} ${totalHeight}">${shapes.join('')}</svg>`;
+}
+
+async function renderPng(sheet, range, filename) {
+  const svg = renderSheetSvg(sheet, range.startRow, range.endRow, range.startColumn, range.endColumn);
+  const dimensions = svg.match(/width="(\d+)" height="(\d+)"/);
+  const image = await loadImage(Buffer.from(svg));
+  const canvas = new Canvas(Number(dimensions[1]), Number(dimensions[2]));
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  fs.writeFileSync(path.join(outputDir, filename), await canvas.png);
+}
+
+async function renderDiagnosticPng(title, message, filename, problem = false) {
+  const width = 900;
+  const lines = String(message).split('\n');
+  const height = 112 + lines.length * 32;
+  const canvas = new Canvas(width, height);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#F7F8FA';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#172033';
+  ctx.fillRect(0, 0, width, 58);
+  ctx.font = 'bold 20px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(`${title}｜ローカル診断用`, 24, 37);
+  ctx.fillStyle = problem ? '#FDE2E2' : '#DDF5E7';
+  ctx.fillRect(22, 78, width - 44, height - 98);
+  ctx.strokeStyle = problem ? '#D92D20' : '#2E7D57';
+  ctx.strokeRect(22, 78, width - 44, height - 98);
+  ctx.font = '17px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = '#1F2937';
+  lines.forEach((line, index) => ctx.fillText(line, 42, 112 + index * 32));
+  fs.writeFileSync(path.join(outputDir, filename), await canvas.png);
+}
+
+const gasSource = fs.readFileSync(gasPath, 'utf8');
+const harnessSource = fs.readFileSync(__filename, 'utf8');
+function inspectSourceHygiene(source) {
+  return {
+    conflictMarkers: (source.match(/^(?:<<<<<<<|=======|>>>>>>>)/gm) || []).length,
+    trailingWhitespaceLines: source.split(/\r?\n/)
+      .filter((line) => /[ \t]+$/.test(line)).length,
+    finalNewline: source.endsWith('\n'),
+  };
+}
+const gasHygiene = inspectSourceHygiene(gasSource);
+const harnessHygiene = inspectSourceHygiene(harnessSource);
+assert.deepEqual(gasHygiene, { conflictMarkers: 0, trailingWhitespaceLines: 0, finalNewline: true });
+assert.deepEqual(harnessHygiene, { conflictMarkers: 0, trailingWhitespaceLines: 0, finalNewline: true });
+assert.match(gasSource, /\.createMenu\('素材管理'\)/);
+assert.equal((gasSource.match(/\.addItem\(/g) || []).length, 14);
+assert.match(gasSource, /\.addItem\('初期セットアップ', 'initialSetup'\)/);
+assert.match(gasSource, /\.createMenu\('定義を追加'\)/);
+assert.match(gasSource, /\.addItem\('Body定義をまとめて追加', 'addBodyDefinitionsBulk'\)/);
+assert.match(gasSource, /\.addItem\('Head定義をまとめて追加', 'addHeadDefinitionsBulk'\)/);
+assert.match(gasSource, /\.addItem\('表情定義をまとめて追加', 'addExpressionDefinitionsBulk'\)/);
+assert.match(gasSource, /\.addItem\('目パチ定義をまとめて追加', 'addBlinkDefinitionsBulk'\)/);
+assert.match(gasSource, /\.addItem\('キャラクターをまとめて追加', 'addCharacterDefinitionsBulk'\)/);
+[
+  'Body定義を1件追加',
+  'Head定義を1件追加',
+  '表情定義を1件追加',
+  '目パチ定義を1件追加',
+  'キャラクターを1件追加',
+].forEach((label) => assert.equal(gasSource.includes(`.addItem('${label}'`), false));
+assert.match(gasSource, /HtmlService\s*\.\s*createHtmlOutput/);
+assert.match(gasSource, /<textarea id="input"/);
+assert.match(gasSource, /status\.textContent\s*=/);
+assert.equal(/status\.innerHTML\s*=/.test(gasSource), false);
+assert.equal(/input\.innerHTML\s*=/.test(gasSource), false);
+assert.match(gasSource, /\.createMenu\('個別対応'\)/);
+assert.match(gasSource, /\.addItem\('ファイル名を除外', 'addExactFileExclusion'\)/);
+assert.match(gasSource, /\.addItem\('任意ファイル名を1件追加', 'addDirectFileName'\)/);
+assert.match(gasSource, /\.addItem\('設定を表示／非表示', 'toggleIndividualSettings'\)/);
+assert.match(gasSource, /\.addItem\('キャラクター定義を複製', 'copyCharacterDefinitions'\)/);
+assert.match(gasSource, /\.addSubMenu\(recoveryMenu\)/);
+assert.match(gasSource, /\.addItem\('設定データを初期状態へ戻す', 'resetSettingsDataToInitial'\)/);
+assert.match(gasSource, /\.addItem\('設定レイアウトを修復', 'repairSettingsLayout'\)/);
+assert.equal(/\brangeList\.setDataValidation\s*\(/.test(gasSource), false);
+assert.match(
+  gasSource,
+  /function setRangeListDataValidation_\(rangeList, rule\)[\s\S]*?rangeList\.getRanges\(\)\.forEach/,
+);
+const mockRangeListSource = harnessSource.match(
+  /class MockRangeList \{([\s\S]*?)\n\}\n\nclass MockSheet/,
+);
+assert.ok(mockRangeListSource);
+assert.equal(/\bsetDataValidation\s*\(/.test(mockRangeListSource[1]), false);
+const mockRangeSource = harnessSource.match(
+  /class MockRange \{([\s\S]*?)\n\}\n\nclass MockRangeList/,
+);
+assert.ok(mockRangeSource);
+function classMethodNames(classBody) {
+  return [...classBody.matchAll(/^\s{2}([A-Za-z_$][\w$]*)\s*\(/gm)]
+    .map((match) => match[1])
+    .filter((name) => name !== 'constructor' && name !== 'forEachCell')
+    .sort();
+}
+const mockRangeMethods = classMethodNames(mockRangeSource[1]);
+const mockRangeListMethods = classMethodNames(mockRangeListSource[1]);
+assert.deepEqual(
+  mockRangeListMethods,
+  ['clearContent', 'clearDataValidations', 'getRanges', 'setValue'],
+);
+const sourceRangeMethods = mockRangeMethods.filter((method) => (
+  new RegExp(`\\.${method}\\s*\\(`).test(gasSource)
+));
+const sourceRangeListMethods = [
+  'clearContent',
+  'clearDataValidations',
+  'getRanges',
+  'setValue',
+].filter((method) => (
+  new RegExp(`\\.${method}\\s*\\(`).test(gasSource)
+));
+const rangeListAliases = [...new Set([
+  ...gasSource.matchAll(
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;]*?\.getRangeList\s*\(/gs,
+  ),
+].map((match) => match[1]))];
+const rangeListValidationMisuses = rangeListAliases.filter((alias) => (
+  new RegExp(`\\b${alias}\\.setDataValidation\\s*\\(`).test(gasSource)
+));
+if (/\.getRangeList\s*\([^;]*?\)\s*\.setDataValidation\s*\(/s.test(gasSource)) {
+  rangeListValidationMisuses.push('direct-getRangeList-chain');
+}
+assert.deepEqual(rangeListValidationMisuses, []);
+const apiContractAudit = {
+  officialReferencesChecked: [
+    'Class Range',
+    'Class RangeList',
+  ],
+  sourceRangeMethods,
+  sourceRangeListMethods,
+  rangeListAliases,
+  mockRangeMethods,
+  mockRangeListMethods,
+  rangeListSetDataValidationSourceCalls: (
+    gasSource.match(/\brangeList\.setDataValidation\s*\(/g) || []
+  ).length,
+  rangeListSetDataValidationMockImplementations: (
+    mockRangeListSource[1].match(/\bsetDataValidation\s*\(/g) || []
+  ).length,
+  rangeListValidationMisuses,
+  negativeContractTest: 'RangeList.setDataValidation is undefined and calling it throws TypeError',
+  unsupportedMethods: [],
+};
+assert.equal(gasSource.includes(".addItem('設定レイアウトを更新'"), false);
+assert.equal(gasSource.includes(".addItem('設定を完全初期化'"), false);
+assert.equal(gasSource.includes('初期シートを作り直す（設定消去）'), false);
+assert.equal(gasSource.includes('素材管理（案）'), false);
+[
+  '一覧の表示モード',
+  'DISPLAY_MODE_DETAIL',
+  'DETAIL_LIST_COLUMNS_',
+  'listColumnsForMode_',
+  'listTotalColumnsForMode_',
+  'assetRowUnitsForMode_',
+].forEach((token) => {
+  assert.equal(gasSource.includes(token), false, `Removed display-mode token remains: ${token}`);
+});
+['DriveApp', 'UrlFetchApp', 'CLIP STUDIO', 'PSD処理'].forEach((token) => {
+  assert.equal(gasSource.includes(token), false, `Out-of-scope implementation token: ${token}`);
+});
+assert.equal(/\bSheets\./.test(gasSource), false, 'Advanced Sheets Service must not be required');
+const context = {
+  console,
+  Map,
+  Set,
+  SpreadsheetApp: {
+    BorderStyle: { SOLID: 'SOLID' },
+    CopyPasteType: {
+      PASTE_NORMAL: 'PASTE_NORMAL',
+      PASTE_FORMAT: 'PASTE_FORMAT',
+      PASTE_DATA_VALIDATION: 'PASTE_DATA_VALIDATION',
+    },
+    newDataValidation: () => new MockDataValidationBuilder(),
+  },
+  Session: { getScriptTimeZone: () => 'Asia/Tokyo' },
+  Utilities: {
+    formatDate: (date) => {
+      const pad = (value) => String(value).padStart(2, '0');
+      return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`
+        + `_${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}`;
+    },
+  },
+};
+vm.createContext(context);
+new vm.Script(gasSource, { filename: gasPath }).runInContext(context);
+
+const expectedNames = [
+  'ADVBody_Ai_SCHOOLUNIFORM_4_UnderWear.png',
+  'ADVBody_Ai_SCHOOLUNIFORM_4_UnderWear_Wet.png',
+  'ADVBody_Ai_SCHOOLUNIFORM_1_UnderWear.png',
+  'ADVBody_Ai_SCHOOLUNIFORM_2_UnderWear.png',
+  'ADVBody_Ai_SCHOOLUNIFORM_3_UnderWear.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Default_1.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Default_2.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Default_3.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Default_1_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Default_2_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Default_3_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Smile2_1.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Smile2_2.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Smile2_3.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Smile2_1_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Smile2_2_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Smile2_3_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Sad_1.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Sad_2.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Sad_3.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Sad_1_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Sad_2_Wet.png',
+  'ADVHead_Ai_SCHOOLUNIFORM_Sad_3_Wet.png',
+];
+
+const cloneModel = (model) => JSON.parse(JSON.stringify(model));
+const model = context.initialDefinitionModel_();
+const pureAssets = context.expandAssetDefinitions_(model);
+const pureNames = pureAssets.map((asset) => asset.finalName);
+assert.equal(JSON.stringify(pureNames), JSON.stringify(expectedNames));
+assert.equal(pureAssets.filter((asset) => asset.type === 'Body').length, 5);
+assert.equal(pureAssets.filter((asset) => asset.type === 'Head').length, 18);
+['Default', 'Smile2', 'Sad'].forEach((expression) => {
+  assert.equal(pureNames.filter((name) => name.includes(`_${expression}_`)).length, 6);
+});
+assert.equal(pureNames.filter((name) => name.split('_').includes('Smile')).length, 0);
+assert.equal(pureNames.filter((name) => name.includes('Underwear')).length, 0);
+assert.equal(pureNames.filter((name) => name.includes('UnderWear')).length, 5);
+assert.equal(pureAssets.filter((asset) => asset.type === 'Head' && asset.durability !== '—').length, 0);
+assert.equal(pureNames.filter((name) => /^ADVBody_.*_[123]_UnderWear_Wet\.png$/.test(name)).length, 0);
+assert.equal(
+  JSON.stringify(model.blinks.map((blink) => [blink.referenceName, blink.outputNumber, blink.appearance])),
+  JSON.stringify([['目明き0', '1', '開き'], ['目明き1', '2', '半目'], ['目明き2', '3', '閉じ']]),
+);
+
+const changedModel = cloneModel(model);
+changedModel.bodyDefinitions[1].enabled = '';
+assert.equal(context.expandAssetDefinitions_(changedModel).length, 22);
+changedModel.bodyDefinitions[1].enabled = '✓';
+assert.equal(context.expandAssetDefinitions_(changedModel).length, 23);
+changedModel.characters[0].outputCode = 'AiTest';
+assert.equal(context.expandAssetDefinitions_(changedModel).filter((asset) => asset.finalName.includes('_AiTest_')).length, 23);
+changedModel.characters[0].outputCode = 'Ai';
+changedModel.expressions[1].outputCode = 'Smile2Test';
+assert.equal(context.expandAssetDefinitions_(changedModel).filter((asset) => asset.finalName.includes('_Smile2Test_')).length, 6);
+changedModel.blinks[1].outputNumber = '9';
+assert.equal(context.expandAssetDefinitions_(changedModel).filter((asset) => /_9(?:_Wet)?\.png$/.test(asset.finalName)).length, 6);
+
+const renaModel = cloneModel(model);
+renaModel.characters[1].enabled = '✓';
+renaModel.bodyDefinitions[12] = {
+  displayName: 'Rena動作確認',
+  characterReference: 'Rena',
+  assetSetCode: 'TEST',
+  durability: '4',
+  underwear: 'なし',
+  wet: 'なし',
+  enabled: '✓',
+};
+const renaAssets = context.expandAssetDefinitions_(renaModel);
+const separated = context.groupAssetsByCharacter_(renaAssets);
+assert.equal(separated.get('Ai').length, 23);
+assert.equal(separated.get('Rena').length, 1);
+assert.equal(separated.get('Ai').some((asset) => asset.character === 'Rena'), false);
+assert.equal(separated.get('Rena').some((asset) => asset.character === 'Ai'), false);
+
+const normalDiagnostics = context.runNamingDiagnostics_(model);
+assert.equal(normalDiagnostics.ok, true);
+assert.match(context.formatNamingDiagnostics_(normalDiagnostics), /命名診断：問題なし/);
+const duplicateModel = cloneModel(model);
+duplicateModel.bodyDefinitions.push({ ...duplicateModel.bodyDefinitions[0] });
+const duplicateDiagnostics = context.runNamingDiagnostics_(duplicateModel);
+assert.ok(duplicateDiagnostics.duplicateCount > 0);
+const blankModel = cloneModel(model);
+blankModel.bodyDefinitions[0].assetSetCode = '';
+const blankDiagnostics = context.runNamingDiagnostics_(blankModel);
+assert.ok(blankDiagnostics.blankCount > 0);
+const invalidNameModel = cloneModel(model);
+invalidNameModel.bodyDefinitions[0].assetSetCode = 'BAD/SET';
+const invalidNameDiagnostics = context.runNamingDiagnostics_(invalidNameModel);
+assert.ok(invalidNameDiagnostics.issues.some((issue) => issue.includes('使用できない文字')));
+const invalidSheetModel = cloneModel(model);
+invalidSheetModel.characters[0].outputCode = 'Bad/Code';
+const invalidSheetDiagnostics = context.runNamingDiagnostics_(invalidSheetModel);
+assert.ok(invalidSheetDiagnostics.issues.some((issue) => issue.includes('安全なシート名')));
+const headOnlyModel = cloneModel(model);
+headOnlyModel.characters[1].enabled = '✓';
+headOnlyModel.headDefinitions.push({
+  displayName: 'Rena Head確認',
+  characterReference: 'Rena',
+  assetSetCode: 'HEADTEST',
+  wet: 'なし',
+  enabled: '✓',
+});
+headOnlyModel.expressions.push({
+  referenceName: 'Rena通常',
+  outputCode: 'RenaDefault',
+  characterReference: 'Rena',
+  enabled: '✓',
+});
+const headOnlyDiagnostics = context.runNamingDiagnostics_(headOnlyModel);
+assert.ok(headOnlyDiagnostics.issues.some((issue) => issue.includes('Rena') && issue.includes('Bodyが0件')));
+const bodyOnlyDiagnostics = context.runNamingDiagnostics_(renaModel);
+assert.ok(bodyOnlyDiagnostics.issues.some((issue) => issue.includes('Rena') && issue.includes('Headが0件')));
+const mixedSettingsModel = cloneModel(model);
+mixedSettingsModel.bodyDefinitions[0].characterReference = 'Rena';
+const mixedSettingsDiagnostics = context.runNamingDiagnostics_(mixedSettingsModel);
+assert.ok(mixedSettingsDiagnostics.mixedCount > 0);
+const unregisteredCharacterModel = cloneModel(model);
+unregisteredCharacterModel.bodyDefinitions[0].characterReference = 'UnknownCode';
+const unregisteredCharacterDiagnostics = context.runNamingDiagnostics_(
+  unregisteredCharacterModel,
+  { selectedCharacterCode: 'UnknownCode' },
+);
+assert.ok(unregisteredCharacterDiagnostics.issues.some((issue) => (
+  issue.includes('編集対象キャラクター') && issue.includes('登録済みコードではありません')
+)));
+assert.ok(unregisteredCharacterDiagnostics.issues.some((issue) => (
+  issue.includes('Body') && issue.includes('キャラクターコードが登録外')
+)));
+
+// 空のGoogle Sheets相当（既定の空シート1枚）から、設定とAi 23件を作成する。
+const setupSpreadsheet = new MockSpreadsheet();
+const setupUnrelated = setupSpreadsheet.addSheet(new MockSheet('シート1', 1000, 26));
+setupSpreadsheet.setActiveSheet(setupUnrelated);
+const setupUnrelatedBefore = fullSnapshotSheet(setupUnrelated);
+const setupUnrelatedVisibleBefore = setupUnrelated.visible;
+const setupOriginalBuild = context.buildSettingsPreview_;
+const setupOriginalUpdate = context.updateSettingsLayout_;
+let setupBuildCalls = 0;
+let setupUpdateCalls = 0;
+let setupHiddenDuringBuild = false;
+context.buildSettingsPreview_ = (sheet) => {
+  setupBuildCalls += 1;
+  setupHiddenDuringBuild = setupHiddenDuringBuild || !sheet.visible;
+  return setupOriginalBuild(sheet);
+};
+context.updateSettingsLayout_ = (sheet) => {
+  setupUpdateCalls += 1;
+  return setupOriginalUpdate(sheet);
+};
+beginServiceMetrics();
+let setupResult;
+let setupMetrics;
+try {
+  setupResult = context.initialSetup_(setupSpreadsheet);
+} finally {
+  setupMetrics = endServiceMetrics();
+  context.buildSettingsPreview_ = setupOriginalBuild;
+  context.updateSettingsLayout_ = setupOriginalUpdate;
+}
+assert.equal(setupResult.created, true);
+assert.equal(setupBuildCalls, 1);
+assert.equal(setupUpdateCalls, 0);
+assert.equal(setupHiddenDuringBuild, true);
+assert.equal(setupResult.fullDrawPasses, 1);
+assert.equal(setupResult.settingsHiddenDuringBuild, true);
+assert.equal(fullSnapshotSheet(setupUnrelated), setupUnrelatedBefore);
+assert.equal(setupUnrelated.visible, setupUnrelatedVisibleBefore);
+const setupSettings = setupSpreadsheet.getSheetByName('設定');
+const setupAiList = setupSpreadsheet.getSheetByName('素材リスト_Ai');
+assert.ok(setupSettings);
+assert.ok(setupAiList);
+assert.equal(setupSettings.visible, true);
+assert.equal(setupSpreadsheet.activeSheet, setupAiList);
+assert.equal(setupSettings.cell(5, 1).value, '編集対象キャラクター');
+assert.equal(setupSettings.cell(5, 13).value, 'Ai');
+assert.deepEqual(
+  setupSettings.cell(5, 13).dataValidation,
+  { values: ['Ai', 'Rena', 'Narumi', 'すべて'], showDropdown: true, allowInvalid: false },
+);
+assert.deepEqual(dataValidationCoordinates(setupSettings, 5, 6, 1, 64), ['5:13']);
+const setupLayouts = context.resolveSettingsLayouts_(setupSettings);
+const setupExpectedValidationCoordinates = ['5:13'];
+[
+  setupLayouts.body,
+  setupLayouts.head,
+  setupLayouts.expressions,
+].forEach((layout) => {
+  for (let index = 0; index < layout.rowCount; index += 1) {
+    setupExpectedValidationCoordinates.push(
+      `${layout.dataStartRow + index * layout.rowStep}:${layout.columns.character}`,
+    );
+  }
+});
+const setupExceptionValidationRows = Math.min(
+  setupLayouts.exceptions.rowCount,
+  12,
+);
+for (let index = 0; index < setupExceptionValidationRows; index += 1) {
+  setupExpectedValidationCoordinates.push(
+    `${setupLayouts.exceptions.dataStartRow
+      + index * setupLayouts.exceptions.rowStep}:${setupLayouts.exceptions.columns.operation}`,
+  );
+}
+assert.deepEqual(
+  dataValidationCoordinates(
+    setupSettings,
+    1,
+    setupSettings.getMaxRows(),
+    1,
+    setupSettings.getMaxColumns(),
+  ),
+  setupExpectedValidationCoordinates.sort((a, b) => a.localeCompare(b)),
+);
+const setupModel = context.readDefinitionModelFromSettings_(setupSettings);
+const setupAssets = context.expandAssetDefinitions_(setupModel);
+assert.equal(JSON.stringify(setupAssets.map((asset) => asset.finalName)), JSON.stringify(expectedNames));
+assert.equal(setupResult.bodyCount, 5);
+assert.equal(setupResult.headCount, 18);
+assert.equal(setupResult.totalCount, 23);
+assert.equal(setupResult.diagnostics.ok, true);
+assert.equal(setupSettings.hiddenRows.has(setupLayouts.exceptions.titleRow), true);
+assert.equal(setupMetrics.calls.validationSet, setupExpectedValidationCoordinates.length);
+
+// 設定がない状態の既存メモ・旧共通一覧・他キャラクター一覧は変更しない。
+const setupPreservationSpreadsheet = new MockSpreadsheet();
+const setupPreservedSheets = [
+  setupPreservationSpreadsheet.addSheet(new MockSheet('制作メモ', 12, 6)),
+  setupPreservationSpreadsheet.addSheet(new MockSheet('素材リスト_Rena', 20, 8)),
+  setupPreservationSpreadsheet.addSheet(new MockSheet('素材リスト_案', 20, 8)),
+];
+setupPreservedSheets[0].getRange(1, 1).setValue('保持メモ');
+setupPreservedSheets[1].getRange(1, 1).setValue('保持Rena');
+setupPreservedSheets[1].hideSheet();
+setupPreservedSheets[2].getRange(1, 1).setValue('保持旧一覧');
+setupPreservationSpreadsheet.setActiveSheet(setupPreservedSheets[0]);
+const setupPreservedSnapshots = new Map(
+  setupPreservedSheets.map((sheet) => [sheet, {
+    snapshot: fullSnapshotSheet(sheet),
+    visible: sheet.visible,
+    name: sheet.getName(),
+  }]),
+);
+const preservationSetupResult = context.initialSetup_(setupPreservationSpreadsheet);
+assert.equal(preservationSetupResult.created, true);
+assert.equal(preservationSetupResult.totalCount, 23);
+setupPreservedSheets.forEach((sheet) => {
+  const before = setupPreservedSnapshots.get(sheet);
+  assert.equal(sheet.getName(), before.name);
+  assert.equal(sheet.visible, before.visible);
+  assert.equal(fullSnapshotSheet(sheet), before.snapshot);
+});
+
+// 初期セットアップの再実行、旧設定、同名一覧の衝突は変更前に停止する。
+const setupNamesBeforeRerun = setupSpreadsheet.getSheets().map((sheet) => sheet.getName());
+const setupSnapshotsBeforeRerun = new Map(
+  setupSpreadsheet.getSheets().map((sheet) => [sheet.getName(), fullSnapshotSheet(sheet)]),
+);
+beginServiceMetrics();
+const setupRerunResult = context.initialSetup_(setupSpreadsheet);
+const setupRerunMetrics = endServiceMetrics();
+const setupRerunMutationCalls = Object.entries(setupRerunMetrics.calls)
+  .filter(([category]) => category !== 'spreadsheetRead')
+  .reduce((sum, [, count]) => sum + count, 0);
+assert.equal(setupRerunResult.created, false);
+assert.equal(setupRerunResult.reason, 'settings-exists');
+assert.equal(setupRerunMutationCalls, 0);
+assert.deepEqual(
+  setupSpreadsheet.getSheets().map((sheet) => sheet.getName()),
+  setupNamesBeforeRerun,
+);
+setupSpreadsheet.getSheets().forEach((sheet) => {
+  assert.equal(fullSnapshotSheet(sheet), setupSnapshotsBeforeRerun.get(sheet.getName()));
+});
+
+const legacySetupSpreadsheet = new MockSpreadsheet();
+const legacySetupSheet = legacySetupSpreadsheet.addSheet(new MockSheet('設定_案', 10, 5));
+legacySetupSheet.getRange(1, 1).setValue('既存旧設定');
+const legacySetupBefore = fullSnapshotSheet(legacySetupSheet);
+const legacySetupResult = context.initialSetup_(legacySetupSpreadsheet);
+assert.equal(legacySetupResult.created, false);
+assert.equal(legacySetupResult.reason, 'settings-exists');
+assert.equal(fullSnapshotSheet(legacySetupSheet), legacySetupBefore);
+
+const dualSetupSpreadsheet = new MockSpreadsheet();
+const dualFormalSetupSheet = dualSetupSpreadsheet.addSheet(new MockSheet('設定', 10, 5));
+const dualLegacySetupSheet = dualSetupSpreadsheet.addSheet(new MockSheet('設定_案', 10, 5));
+dualFormalSetupSheet.getRange(1, 1).setValue('正式保持');
+dualLegacySetupSheet.getRange(1, 1).setValue('旧保持');
+const dualFormalSetupBefore = fullSnapshotSheet(dualFormalSetupSheet);
+const dualLegacySetupBefore = fullSnapshotSheet(dualLegacySetupSheet);
+const dualSetupResult = context.initialSetup_(dualSetupSpreadsheet);
+assert.equal(dualSetupResult.created, false);
+assert.equal(dualSetupResult.reason, 'settings-exists');
+assert.match(dualSetupResult.message, /どちらを正本/);
+assert.equal(fullSnapshotSheet(dualFormalSetupSheet), dualFormalSetupBefore);
+assert.equal(fullSnapshotSheet(dualLegacySetupSheet), dualLegacySetupBefore);
+
+const listCollisionSpreadsheet = new MockSpreadsheet();
+const listCollisionSheet = listCollisionSpreadsheet.addSheet(new MockSheet('素材リスト_Ai', 10, 5));
+listCollisionSheet.getRange(1, 1).setValue('既存一覧');
+const listCollisionBefore = fullSnapshotSheet(listCollisionSheet);
+const listCollisionResult = context.initialSetup_(listCollisionSpreadsheet);
+assert.equal(listCollisionResult.created, false);
+assert.equal(listCollisionResult.reason, 'target-list-exists');
+assert.equal(fullSnapshotSheet(listCollisionSheet), listCollisionBefore);
+
+// 構築失敗時は実行前シートを保ち、新規作成物だけを失敗名へ隔離する。
+const failedSetupSpreadsheet = new MockSpreadsheet();
+const failedSetupUnrelated = failedSetupSpreadsheet.addSheet(new MockSheet('制作メモ', 12, 6));
+failedSetupUnrelated.getRange(1, 1).setValue('保持');
+const failedSetupUnrelatedBefore = fullSnapshotSheet(failedSetupUnrelated);
+context.buildSettingsPreview_ = () => {
+  throw new Error('検証用の初期セットアップ失敗');
+};
+try {
+  assert.throws(
+    () => context.initialSetup_(failedSetupSpreadsheet),
+    /実行前から存在したシートは変更していません/,
+  );
+} finally {
+  context.buildSettingsPreview_ = setupOriginalBuild;
+}
+assert.equal(fullSnapshotSheet(failedSetupUnrelated), failedSetupUnrelatedBefore);
+assert.equal(failedSetupSpreadsheet.getSheetByName('設定'), null);
+const failedSetupArtifacts = failedSetupSpreadsheet.getSheets().filter((sheet) => (
+  sheet.getName().startsWith('失敗_初期セットアップ_')
+));
+assert.equal(failedSetupArtifacts.length, 1);
+assert.equal(failedSetupArtifacts[0].visible, false);
+
+// 新規設定では5～6行目を編集対象キャラクターの切替欄として再利用する。
+const freshSettings = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(freshSettings);
+assert.equal(freshSettings.hiddenRows.has(5), false);
+assert.equal(freshSettings.hiddenRows.has(6), false);
+assert.equal(freshSettings.cell(5, 1).value, '編集対象キャラクター');
+assert.equal(freshSettings.cell(5, 13).value, 'Ai');
+assert.deepEqual(
+  freshSettings.cell(5, 13).dataValidation,
+  { values: ['Ai', 'Rena', 'Narumi', 'すべて'], showDropdown: true, allowInvalid: false },
+);
+assert.deepEqual(dataValidationCoordinates(freshSettings, 5, 6, 1, 64), ['5:13']);
+assert.ok(freshSettings.merges.some((merge) => (
+  merge.row === 5 && merge.column === 1 && merge.rows === 2 && merge.columns === 12
+)));
+assert.ok(freshSettings.merges.some((merge) => (
+  merge.row === 5 && merge.column === 13 && merge.rows === 2 && merge.columns === 12
+)));
+freshSettings.cell(5, 25).dataValidation = { values: ['旧候補'] };
+freshSettings.cell(6, 64).dataValidation = { values: ['旧候補'] };
+context.updateSettingsLayout_(freshSettings);
+assert.equal(freshSettings.cell(5, 1).value, '編集対象キャラクター');
+assert.equal(freshSettings.cell(5, 13).value, 'Ai');
+assert.deepEqual(dataValidationCoordinates(freshSettings, 5, 6, 1, 64), ['5:13']);
+const freshLayouts = context.resolveSettingsLayouts_(freshSettings);
+assert.deepEqual(
+  freshSettings.cell(freshLayouts.body.dataStartRow, freshLayouts.body.columns.character).dataValidation,
+  { values: ['Ai', 'Rena', 'Narumi'], showDropdown: true, allowInvalid: false },
+);
+
+// 旧版の共通表情は、新しいキャラクター欄の追加時にAiへ明示的に帰属させる。
+const legacyExpressionSettings = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(legacyExpressionSettings);
+const legacyExpressionLayout = context.resolveSettingsLayouts_(legacyExpressionSettings).expressions;
+legacyExpressionSettings.getRange(
+  legacyExpressionLayout.headerRow,
+  legacyExpressionLayout.columns.character,
+).setValue('');
+for (let index = 0; index < legacyExpressionLayout.rowCount; index += 1) {
+  legacyExpressionSettings.getRange(
+    legacyExpressionLayout.dataStartRow + index * legacyExpressionLayout.rowStep,
+    legacyExpressionLayout.columns.character,
+  ).setValue('');
+}
+assert.equal(context.ensureExpressionCharacterColumn_(legacyExpressionSettings), true);
+const upgradedLegacyExpressions = context.readDefinitionModelFromSettings_(legacyExpressionSettings)
+  .expressions.filter((expression) => context.isMeaningfulExpressionDefinition_(expression));
+assert.equal(
+  JSON.stringify(upgradedLegacyExpressions.map((expression) => expression.characterReference)),
+  JSON.stringify(['Ai', 'Ai', 'Ai']),
+);
+assert.equal(context.expandAssetDefinitions_(
+  context.readDefinitionModelFromSettings_(legacyExpressionSettings),
+).length, 23);
+
+// 旧名だけの状態から正式名へ移行し、同じシートオブジェクトを再利用する。
+const spreadsheet = new MockSpreadsheet();
+const settings = spreadsheet.addSheet(new MockSheet('設定_案', 190, 64));
+const legacyAiSheet = spreadsheet.addSheet(new MockSheet('素材リスト_Ai_案', 131, 50));
+const legacyCommon = spreadsheet.addSheet(new MockSheet('素材リスト_案', 20, 50));
+const existingArchive = spreadsheet.addSheet(new MockSheet('旧_素材リスト', 20, 50));
+const unrelated = spreadsheet.addSheet(new MockSheet('制作進行', 30, 10));
+unrelated.getRange(3, 2).setValue('変更禁止');
+context.buildSettingsPreview_(settings);
+
+// 旧版の表示モードUIと詳細表示由来の5行結合を再現する。
+settings.showRows(5, 2);
+settings.getRange(5, 1, 2, 12).merge().setValue('一覧の表示モード');
+settings.getRange(5, 13, 2, 12)
+  .merge()
+  .setValue('詳細')
+  .setDataValidation({ values: ['コンパクト', '詳細'], allowInvalid: false });
+settings.getRange(6, 30).setFormula('=1+1');
+for (let index = 0; index < 23; index += 1) {
+  legacyAiSheet.merges.push({ row: 11 + index * 5, column: 1, rows: 5, columns: 4 });
+}
+assert.equal(legacyAiSheet.merges.length, 23);
+assert.equal(settings.cell(5, 13).value, '詳細');
+assert.equal(settings.cell(11, 25).value, '✓');
+assert.equal(
+  JSON.stringify(settings.cell(5, 13).dataValidation.values),
+  JSON.stringify(['コンパクト', '詳細']),
+);
+const settingsBeforeMigration = fullSnapshotSheet(settings);
+const settingsDataBeforeGeneration = snapshotManagedSettingsContent(settings);
+const unrelatedBefore = snapshotSheet(unrelated);
+const namesBeforeMigration = spreadsheet.getSheets().map((sheet) => sheet.getName()).sort();
+
+const migration = context.migrateLegacySheetsForOfficialUse_(spreadsheet);
+assert.equal(migration.settingsSheet, settings);
+assert.equal(settings.getName(), '設定');
+assert.equal(spreadsheet.getSheetByName('設定_案'), null);
+assert.equal(fullSnapshotSheet(settings), settingsBeforeMigration);
+assert.equal(settings.cell(6, 30).formula, '=1+1');
+assert.equal(spreadsheet.getSheetByName('素材リスト_Ai'), legacyAiSheet);
+assert.equal(spreadsheet.getSheetByName('素材リスト_Ai_案'), null);
+assert.equal(existingArchive.visible, true, '生成成功前は既存の旧一覧を変更しない');
+assert.equal(snapshotSheet(unrelated), unrelatedBefore);
+assert.equal(settings.hiddenRows.has(5), false);
+assert.equal(settings.hiddenRows.has(6), false);
+
+let generation = context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(generation.assets.length, 23);
+assert.equal(generation.bodyCount, 5);
+assert.equal(generation.headCount, 18);
+assert.equal(generation.sheets.length, 1);
+let aiSheet = spreadsheet.getSheetByName('素材リスト_Ai');
+assert.equal(aiSheet, legacyAiSheet);
+assert.equal(aiSheet.visible, true);
+assert.equal(aiSheet.maxRows, 39);
+assert.equal(aiSheet.maxColumns, 8);
+assert.equal(aiSheet.frozenColumns, 0);
+assert.equal(snapshotManagedSettingsContent(settings), settingsDataBeforeGeneration);
+assert.equal(settings.cell(5, 13).value, 'すべて');
+assert.equal(settings.cell(6, 30).formula, '=1+1');
+assert.equal(settings.hiddenRows.has(5), false);
+assert.equal(settings.hiddenRows.has(6), false);
+assert.equal(snapshotSheet(unrelated), unrelatedBefore);
+assert.equal(legacyCommon.getName(), '旧_素材リスト_2');
+assert.equal(legacyCommon.visible, false);
+assert.equal(existingArchive.getName(), '旧_素材リスト');
+assert.equal(existingArchive.visible, false);
+const namesAfterMigration = spreadsheet.getSheets().map((sheet) => sheet.getName()).sort();
+const hiddenAfterMigration = spreadsheet.getSheets()
+  .filter((sheet) => !sheet.visible)
+  .map((sheet) => sheet.getName())
+  .sort();
+
+const compactDataRange = { row: 11, column: 1, rows: 23, columns: 8 };
+assert.equal(aiSheet.merges.some((merge) => rangesOverlap(merge, compactDataRange)), false);
+for (let row = 11; row <= 33; row += 1) assert.equal(aiSheet.rowHeights.get(row), 36);
+const compactStarts = context.listColumnStarts_();
+assert.equal(compactStarts.character, undefined);
+assert.match(aiSheet.cell(11, compactStarts.finalName).formula, /'設定'!M11/);
+assert.match(aiSheet.cell(11, compactStarts.finalName).formula, /UnderWear/);
+assert.match(aiSheet.cell(16, compactStarts.expression).formula, /'設定'!Q91/);
+assert.match(aiSheet.cell(16, compactStarts.blink).formula, /'設定'!Q145/);
+
+// 旧表示モード値は無効な編集対象として「すべて」へ安全に置き換える。
+settings.showRows(5, 2);
+settings.getRange(5, 13).setValue('コンパクト');
+const settingsBeforeCompactRegeneration = snapshotManagedSettingsContent(settings);
+const reusedAiSheet = aiSheet;
+generation = context.generateCharacterAssetLists_(spreadsheet, settings);
+aiSheet = spreadsheet.getSheetByName('素材リスト_Ai');
+assert.equal(aiSheet, reusedAiSheet);
+assert.equal(aiSheet.maxRows, 39);
+assert.equal(aiSheet.maxColumns, 8);
+assert.equal(snapshotManagedSettingsContent(settings), settingsBeforeCompactRegeneration);
+assert.equal(settings.cell(5, 13).value, 'すべて');
+assert.equal(settings.hiddenRows.has(5), false);
+assert.equal(aiSheet.merges.some((merge) => rangesOverlap(merge, compactDataRange)), false);
+
+settings.getRange(25, 55).setValue('');
+generation = context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(generation.assets.length, 22);
+assert.equal(aiSheet.maxRows, 38);
+settings.getRange(25, 55).setValue('✓');
+generation = context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(generation.assets.length, 23);
+assert.equal(aiSheet.maxRows, 39);
+assert.equal(aiSheet.maxColumns, 8);
+
+// 一時的なRena定義を追加し、正式シートの分離・非表示・再利用を確認する。
+settings.getRange(13, 25).setValue('✓');
+settings.getRange(47, 1).setValue('Rena動作確認');
+settings.getRange(47, 16).setValue('Rena');
+settings.getRange(47, 24).setValue('TEST');
+settings.getRange(47, 38).setValue('4');
+settings.getRange(47, 44).setValue('なし');
+settings.getRange(47, 50).setValue('なし');
+settings.getRange(47, 55).setValue('✓');
+generation = context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(generation.assets.filter((asset) => asset.character === 'Ai').length, 23);
+assert.equal(generation.assets.filter((asset) => asset.character === 'Rena').length, 1);
+const renaSheet = spreadsheet.getSheetByName('素材リスト_Rena');
+assert.ok(renaSheet && renaSheet.visible);
+assert.equal([...aiSheet.cells.values()].some((cell) => String(cell.value).includes('_Rena_')), false);
+settings.getRange(13, 25).setValue('');
+context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(spreadsheet.getSheetByName('素材リスト_Rena'), renaSheet);
+assert.equal(renaSheet.visible, false);
+settings.getRange(13, 25).setValue('✓');
+context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(spreadsheet.getSheetByName('素材リスト_Rena'), renaSheet);
+assert.equal(renaSheet.visible, true);
+
+// 一時データを戻し、最終証跡をAi 23件へ揃える。
+settings.getRange(13, 25).setValue('');
+[1, 16, 24, 38, 44, 50, 55].forEach((column) => settings.getRange(47, column).setValue(''));
+generation = context.generateCharacterAssetLists_(spreadsheet, settings);
+assert.equal(generation.assets.length, 23);
+assert.equal(renaSheet.visible, false);
+
+// 正式名と旧キャラクター名が併存する場合、正式名を優先して旧名を連番退避する。
+const duplicateSpreadsheet = new MockSpreadsheet();
+const duplicateSettings = duplicateSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+context.buildSettingsPreview_(duplicateSettings);
+const formalAiCollision = duplicateSpreadsheet.addSheet(new MockSheet('素材リスト_Ai', 39, 8));
+const legacyAiCollision = duplicateSpreadsheet.addSheet(new MockSheet('素材リスト_Ai_案', 39, 8));
+duplicateSpreadsheet.addSheet(new MockSheet('退避_素材リスト_Ai_案', 20, 8));
+context.migrateLegacySheetsForOfficialUse_(duplicateSpreadsheet);
+assert.equal(duplicateSpreadsheet.getSheetByName('素材リスト_Ai'), formalAiCollision);
+assert.equal(legacyAiCollision.getName(), '退避_素材リスト_Ai_案_2');
+assert.equal(legacyAiCollision.visible, false);
+
+// 「設定」と「設定_案」が併存する場合は、他シートへ触れる前に安全停止する。
+const conflictSpreadsheet = new MockSpreadsheet();
+const conflictFormal = conflictSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const conflictLegacy = conflictSpreadsheet.addSheet(new MockSheet('設定_案', 190, 64));
+const conflictLegacyAi = conflictSpreadsheet.addSheet(new MockSheet('素材リスト_Ai_案', 39, 8));
+conflictFormal.getRange(1, 1).setValue('正式側');
+conflictLegacy.getRange(1, 1).setValue('旧側');
+const conflictNamesBefore = conflictSpreadsheet.getSheets().map((sheet) => sheet.getName()).sort();
+assert.throws(
+  () => context.migrateLegacySheetsForOfficialUse_(conflictSpreadsheet),
+  /両方存在/,
+);
+assert.equal(conflictFormal.getName(), '設定');
+assert.equal(conflictLegacy.getName(), '設定_案');
+assert.equal(conflictLegacyAi.getName(), '素材リスト_Ai_案');
+assert.equal(
+  JSON.stringify(conflictSpreadsheet.getSheets().map((sheet) => sheet.getName()).sort()),
+  JSON.stringify(conflictNamesBefore),
+);
+
+// 生成前エラーでは旧共通一覧をリネーム・非表示にしない。
+const errorSpreadsheet = new MockSpreadsheet();
+const errorSettings = errorSpreadsheet.addSheet(new MockSheet('設定_案', 190, 64));
+const errorLegacy = errorSpreadsheet.addSheet(new MockSheet('素材リスト_案', 20, 50));
+context.buildSettingsPreview_(errorSettings);
+errorSettings.getRange(11, 13).setValue('Bad/Code');
+const errorMigration = context.migrateLegacySheetsForOfficialUse_(errorSpreadsheet);
+assert.equal(errorMigration.settingsSheet.getName(), '設定');
+assert.throws(
+  () => context.generateCharacterAssetLists_(errorSpreadsheet, errorMigration.settingsSheet),
+  /安全なシート名/,
+);
+assert.equal(errorLegacy.getName(), '素材リスト_案');
+assert.equal(errorLegacy.visible, true);
+assert.equal(errorSpreadsheet.getSheetByName('旧_素材リスト'), null);
+
+// 退避名の衝突がない場合は、旧共通一覧を基本名へ変更する。
+const archiveBaseSpreadsheet = new MockSpreadsheet();
+const archiveBaseSettings = archiveBaseSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const archiveBaseCommon = archiveBaseSpreadsheet.addSheet(new MockSheet('素材リスト_案', 20, 50));
+context.buildSettingsPreview_(archiveBaseSettings);
+context.generateCharacterAssetLists_(archiveBaseSpreadsheet, archiveBaseSettings);
+assert.equal(archiveBaseCommon.getName(), '旧_素材リスト');
+assert.equal(archiveBaseCommon.visible, false);
+
+// 実運用想定：Renaを有効化した0件状態からAi定義を複製し、手入力後に明示再生成する。
+const cloneSpreadsheet = new MockSpreadsheet();
+const cloneSettings = cloneSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const cloneUnrelated = cloneSpreadsheet.addSheet(new MockSheet('進行メモ', 24, 8));
+cloneUnrelated.getRange(2, 2).setValue('変更しない');
+context.buildSettingsPreview_(cloneSettings);
+const cloneUnrelatedBefore = fullSnapshotSheet(cloneUnrelated);
+cloneSettings.getRange(13, 25).setValue('✓');
+
+const blinkBeforeClone = context.readDefinitionModelFromSettings_(cloneSettings).blinks
+  .map((blink) => [blink.referenceName, blink.outputNumber, blink.appearance, blink.enabled]);
+const zeroGeneration = context.generateCharacterAssetLists_(cloneSpreadsheet, cloneSettings);
+const zeroRenaSheet = cloneSpreadsheet.getSheetByName('素材リスト_Rena');
+assert.ok(zeroRenaSheet && zeroRenaSheet.visible);
+assert.equal(zeroGeneration.assets.filter((asset) => asset.character === 'Rena').length, 0);
+assert.equal(zeroRenaSheet.cell(6, 1).value, 'Body 0件 / Head 0件 / 個別追加 0件 / 合計 0件');
+assert.equal(
+  zeroRenaSheet.cell(11, 1).value,
+  '使用中のBody／Head定義がありません。設定を追加して一覧を再生成してください。',
+);
+assert.equal(
+  [...zeroRenaSheet.cells.values()].filter((cell) => (
+    cell.value === '使用中のBody／Head定義がありません。設定を追加して一覧を再生成してください。'
+  )).length,
+  1,
+);
+const zeroDiagnostics = context.runNamingDiagnostics_(
+  context.readDefinitionModelFromSettings_(cloneSettings),
+);
+assert.ok(zeroDiagnostics.issues.some((issue) => issue.includes('Rena') && issue.includes('0件')));
+const zeroRenaEvidenceSheet = cloneMockSheet(zeroRenaSheet);
+const zeroRenaBeforeClone = fullSnapshotSheet(zeroRenaSheet);
+
+const modelBeforeClone = context.readDefinitionModelFromSettings_(cloneSettings);
+const aiRowsBeforeClone = context.definitionRowsForCharacter_(modelBeforeClone, 'Ai');
+assert.deepEqual(
+  [aiRowsBeforeClone.body.length, aiRowsBeforeClone.head.length, aiRowsBeforeClone.expressions.length],
+  [12, 10, 3],
+);
+const comparableRows = (rows, fields) => rows.map((row) => (
+  Object.fromEntries(fields.map((field) => [field, row[field]]))
+));
+const bodyFields = [
+  'displayName', 'characterReference', 'assetSetCode', 'durability',
+  'underwear', 'wet', 'enabled',
+];
+const headFields = ['displayName', 'characterReference', 'assetSetCode', 'wet', 'enabled'];
+const expressionFields = ['referenceName', 'outputCode', 'characterReference', 'enabled'];
+const aiDefinitionSnapshot = {
+  body: comparableRows(aiRowsBeforeClone.body, bodyFields),
+  head: comparableRows(aiRowsBeforeClone.head, headFields),
+  expressions: comparableRows(aiRowsBeforeClone.expressions, expressionFields),
+};
+
+const sourceBodyCodeCell = cloneSettings.cell(aiRowsBeforeClone.body[0].row, 24);
+sourceBodyCodeCell.dataValidation = { values: ['SCHOOLUNIFORM'], allowInvalid: true };
+cloneSettings.getRange(aiRowsBeforeClone.body[0].row, 1).setFormula('="制服（ダメージなし）"');
+const cloneResult = context.copyCharacterDefinitions_(cloneSettings, 'Ai', 'Rena');
+assert.deepEqual(
+  [cloneResult.bodyCount, cloneResult.headCount, cloneResult.expressionCount],
+  [12, 10, 3],
+);
+assert.equal(cloneResult.insertedPhysicalRows, 32);
+assert.equal(context.selectedSettingsCharacter_(cloneSettings), 'Rena');
+assert.equal(cloneSettings.maxRows, 222);
+assert.equal(fullSnapshotSheet(zeroRenaSheet), zeroRenaBeforeClone, '複製だけでは一覧を更新しない');
+
+const modelAfterClone = context.readDefinitionModelFromSettings_(cloneSettings);
+const aiRowsAfterClone = context.definitionRowsForCharacter_(modelAfterClone, 'Ai');
+const renaRowsAfterClone = context.definitionRowsForCharacter_(modelAfterClone, 'Rena');
+assert.deepEqual(
+  {
+    body: comparableRows(aiRowsAfterClone.body, bodyFields),
+    head: comparableRows(aiRowsAfterClone.head, headFields),
+    expressions: comparableRows(aiRowsAfterClone.expressions, expressionFields),
+  },
+  aiDefinitionSnapshot,
+);
+assert.deepEqual(
+  [renaRowsAfterClone.body.length, renaRowsAfterClone.head.length, renaRowsAfterClone.expressions.length],
+  [12, 10, 3],
+);
+assert.deepEqual(
+  renaRowsAfterClone.body.map((row) => row.enabled),
+  aiRowsAfterClone.body.map((row) => row.enabled),
+);
+assert.deepEqual(
+  renaRowsAfterClone.head.map((row) => row.enabled),
+  aiRowsAfterClone.head.map((row) => row.enabled),
+);
+assert.deepEqual(
+  renaRowsAfterClone.expressions.map((row) => row.enabled),
+  aiRowsAfterClone.expressions.map((row) => row.enabled),
+);
+assert.deepEqual(
+  cloneSettings.cell(renaRowsAfterClone.body[0].row, 24).dataValidation,
+  sourceBodyCodeCell.dataValidation,
+);
+assert.equal(
+  cloneSettings.cell(renaRowsAfterClone.body[0].row, 1).formula,
+  '="制服（ダメージなし）"',
+);
+assert.deepEqual(
+  cloneSettings.cell(renaRowsAfterClone.body[0].row, 24).style,
+  cloneSettings.cell(aiRowsAfterClone.body[0].row, 24).style,
+);
+const layoutsAfterClone = context.resolveSettingsLayouts_(cloneSettings);
+assert.deepEqual(
+  [layoutsAfterClone.body.rowCount, layoutsAfterClone.head.rowCount,
+    layoutsAfterClone.expressions.rowCount, layoutsAfterClone.blinks.rowCount],
+  [24, 20, 24, 3],
+);
+assert.ok(layoutsAfterClone.body.titleRow < layoutsAfterClone.head.titleRow);
+assert.ok(layoutsAfterClone.head.titleRow < layoutsAfterClone.expressions.titleRow);
+assert.ok(layoutsAfterClone.expressions.titleRow < layoutsAfterClone.blinks.titleRow);
+assert.deepEqual(
+  context.readDefinitionModelFromSettings_(cloneSettings).blinks
+    .map((blink) => [blink.referenceName, blink.outputNumber, blink.appearance, blink.enabled]),
+  blinkBeforeClone,
+);
+assert.equal(fullSnapshotSheet(cloneUnrelated), cloneUnrelatedBefore);
+
+const settingsAfterCloneEvidenceSheet = cloneMockSheet(cloneSettings);
+const settingsBeforeRejectedCopies = fullSnapshotSheet(cloneSettings);
+assert.throws(() => context.copyCharacterDefinitions_(cloneSettings, 'Ai', 'Rena'), /すでにあります/);
+assert.equal(fullSnapshotSheet(cloneSettings), settingsBeforeRejectedCopies);
+assert.throws(() => context.copyCharacterDefinitions_(cloneSettings, 'Ai', 'Ai'), /同じです/);
+assert.equal(fullSnapshotSheet(cloneSettings), settingsBeforeRejectedCopies);
+assert.throws(() => context.copyCharacterDefinitions_(cloneSettings, 'Unknown', 'Rena'), /登録されていない/);
+assert.equal(fullSnapshotSheet(cloneSettings), settingsBeforeRejectedCopies);
+assert.throws(() => context.copyCharacterDefinitions_(cloneSettings, '', 'Rena'), /入力してください/);
+assert.equal(fullSnapshotSheet(cloneSettings), settingsBeforeRejectedCopies);
+
+// 書き込み途中の失敗でも、複製先の値と追加行を巻き戻す。
+const rollbackSettings = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(rollbackSettings);
+rollbackSettings.getRange(13, 25).setValue('✓');
+const rollbackAiBefore = context.definitionRowsForCharacter_(
+  context.readDefinitionModelFromSettings_(rollbackSettings),
+  'Ai',
+);
+const originalCopyTo = MockRange.prototype.copyTo;
+let copyAttempt = 0;
+MockRange.prototype.copyTo = function copyToWithFailure(destination) {
+  copyAttempt += 1;
+  if (copyAttempt === 4) throw new Error('検証用の保存失敗');
+  return originalCopyTo.call(this, destination);
+};
+try {
+  assert.throws(
+    () => context.copyCharacterDefinitions_(rollbackSettings, 'Ai', 'Rena'),
+    /検証用の保存失敗/,
+  );
+} finally {
+  MockRange.prototype.copyTo = originalCopyTo;
+}
+const rollbackModelAfter = context.readDefinitionModelFromSettings_(rollbackSettings);
+const rollbackAiAfter = context.definitionRowsForCharacter_(rollbackModelAfter, 'Ai');
+const rollbackRenaAfter = context.definitionRowsForCharacter_(rollbackModelAfter, 'Rena');
+assert.deepEqual(
+  {
+    body: comparableRows(rollbackAiAfter.body, bodyFields),
+    head: comparableRows(rollbackAiAfter.head, headFields),
+    expressions: comparableRows(rollbackAiAfter.expressions, expressionFields),
+  },
+  {
+    body: comparableRows(rollbackAiBefore.body, bodyFields),
+    head: comparableRows(rollbackAiBefore.head, headFields),
+    expressions: comparableRows(rollbackAiBefore.expressions, expressionFields),
+  },
+);
+assert.deepEqual(
+  [rollbackRenaAfter.body.length, rollbackRenaAfter.head.length, rollbackRenaAfter.expressions.length],
+  [0, 0, 0],
+);
+assert.equal(rollbackSettings.maxRows, 190);
+
+const firstEnabledRenaBody = renaRowsAfterClone.body.find((row) => context.isEnabled_(row.enabled));
+const firstEnabledRenaExpression = renaRowsAfterClone.expressions.find(
+  (row) => context.isEnabled_(row.enabled),
+);
+cloneSettings
+  .getRange(firstEnabledRenaBody.row, layoutsAfterClone.body.columns.code)
+  .setValue('RENA_TEST_COSTUME');
+cloneSettings
+  .getRange(firstEnabledRenaExpression.row, layoutsAfterClone.expressions.columns.outputCode)
+  .setValue('RenaDefaultTest');
+const generatedAfterManualEdit = context.generateCharacterAssetLists_(cloneSpreadsheet, cloneSettings);
+const aiAfterManualEdit = generatedAfterManualEdit.assets.filter((asset) => asset.character === 'Ai');
+const renaAfterManualEdit = generatedAfterManualEdit.assets.filter((asset) => asset.character === 'Rena');
+assert.equal(JSON.stringify(aiAfterManualEdit.map((asset) => asset.finalName)), JSON.stringify(expectedNames));
+assert.equal(renaAfterManualEdit.length, 23);
+assert.equal(
+  renaAfterManualEdit.filter((asset) => asset.finalName.includes('_RENA_TEST_COSTUME_')).length,
+  1,
+);
+assert.equal(
+  renaAfterManualEdit.filter((asset) => asset.finalName.includes('_RenaDefaultTest_')).length,
+  6,
+);
+assert.equal(
+  aiAfterManualEdit.some((asset) => (
+    asset.finalName.includes('RENA_TEST_COSTUME')
+    || asset.finalName.includes('RenaDefaultTest')
+  )),
+  false,
+);
+const crossContamination = generatedAfterManualEdit.assets.filter((asset) => {
+  const expectedPrefix = asset.type === 'Body'
+    ? `ADVBody_${asset.character}_`
+    : `ADVHead_${asset.character}_`;
+  return !asset.finalName.startsWith(expectedPrefix);
+});
+assert.equal(crossContamination.length, 0);
+const renaEditedSheet = cloneSpreadsheet.getSheetByName('素材リスト_Rena');
+const aiEditedSheet = cloneSpreadsheet.getSheetByName('素材リスト_Ai');
+assert.equal(renaEditedSheet.maxRows, 39);
+assert.equal(renaEditedSheet.maxColumns, 8);
+assert.equal(renaEditedSheet.merges.some((merge) => rangesOverlap(
+  merge,
+  { row: 11, column: 1, rows: 23, columns: 8 },
+)), false);
+const layoutsAfterManualEdit = context.resolveSettingsLayouts_(cloneSettings);
+const aiSheetStarts = context.listColumnStarts_();
+assert.match(
+  aiEditedSheet.cell(16, aiSheetStarts.expression).formula,
+  new RegExp(`'設定'!Q${layoutsAfterManualEdit.expressions.dataStartRow}`),
+);
+assert.match(
+  aiEditedSheet.cell(16, aiSheetStarts.blink).formula,
+  new RegExp(`'設定'!Q${layoutsAfterManualEdit.blinks.dataStartRow}`),
+);
+assert.match(
+  renaEditedSheet.cell(16, aiSheetStarts.expression).formula,
+  new RegExp(`'設定'!Q${firstEnabledRenaExpression.row}`),
+);
+
+const cloneDiagnosticInputSnapshot = fullSnapshotSheet(cloneSettings);
+const cloneDiagnostics = context.runNamingDiagnostics_(
+  context.readDefinitionModelFromSettings_(cloneSettings),
+);
+assert.equal(cloneDiagnostics.ok, true);
+assert.equal(cloneDiagnostics.mixedCount, 0);
+assert.equal(fullSnapshotSheet(cloneSettings), cloneDiagnosticInputSnapshot);
+
+// Narumiも0件の正式シートを作成でき、無効化時は削除せず非表示にする。
+cloneSettings.getRange(15, 25).setValue('✓');
+context.generateCharacterAssetLists_(cloneSpreadsheet, cloneSettings);
+const zeroNarumiSheet = cloneSpreadsheet.getSheetByName('素材リスト_Narumi');
+assert.ok(zeroNarumiSheet && zeroNarumiSheet.visible);
+assert.equal(zeroNarumiSheet.cell(6, 1).value, 'Body 0件 / Head 0件 / 個別追加 0件 / 合計 0件');
+cloneSettings.getRange(15, 25).setValue('');
+context.generateCharacterAssetLists_(cloneSpreadsheet, cloneSettings);
+assert.equal(cloneSpreadsheet.getSheetByName('素材リスト_Narumi'), zeroNarumiSheet);
+assert.equal(zeroNarumiSheet.visible, false);
+assert.equal(fullSnapshotSheet(cloneUnrelated), cloneUnrelatedBefore);
+
+// 編集対象の切替は行の表示だけを変え、値・数式・入力規則・使用状態を変えない。
+const filterContentBefore = snapshotManagedSettingsDataAndValidation(cloneSettings);
+const filterModel = context.readDefinitionModelFromSettings_(cloneSettings);
+const filterLayouts = context.resolveSettingsLayouts_(cloneSettings);
+const visibleMeaningfulCount = (rows, meaningful) => rows.filter((row) => (
+  meaningful(row) && !cloneSettings.hiddenRows.has(row.row)
+)).length;
+const visibleLogicalCount = (rows) => rows.filter((row) => (
+  !cloneSettings.hiddenRows.has(row.row)
+)).length;
+
+context.setSelectedSettingsCharacter_(cloneSettings, 'Ai');
+context.applySettingsCharacterFilter_(cloneSettings);
+assert.equal(visibleMeaningfulCount(filterModel.bodyDefinitions, context.isMeaningfulBodyDefinition_), 12);
+assert.equal(visibleMeaningfulCount(filterModel.headDefinitions, context.isMeaningfulHeadDefinition_), 10);
+assert.equal(visibleMeaningfulCount(filterModel.expressions, context.isMeaningfulExpressionDefinition_), 3);
+assert.equal(cloneSettings.hiddenRows.has(filterLayouts.characters.dataStartRow), false);
+assert.equal(cloneSettings.hiddenRows.has(filterLayouts.blinks.dataStartRow), false);
+const aiSelectedEvidenceSheet = cloneMockSheet(cloneSettings);
+
+context.setSelectedSettingsCharacter_(cloneSettings, 'Rena');
+context.applySettingsCharacterFilter_(cloneSettings);
+assert.equal(visibleMeaningfulCount(filterModel.bodyDefinitions, context.isMeaningfulBodyDefinition_), 12);
+assert.equal(visibleMeaningfulCount(filterModel.headDefinitions, context.isMeaningfulHeadDefinition_), 10);
+assert.equal(visibleMeaningfulCount(filterModel.expressions, context.isMeaningfulExpressionDefinition_), 3);
+const renaSelectedEvidenceSheet = cloneMockSheet(cloneSettings);
+
+context.setSelectedSettingsCharacter_(cloneSettings, 'Narumi');
+context.applySettingsCharacterFilter_(cloneSettings);
+assert.equal(visibleMeaningfulCount(filterModel.bodyDefinitions, context.isMeaningfulBodyDefinition_), 0);
+assert.equal(visibleMeaningfulCount(filterModel.headDefinitions, context.isMeaningfulHeadDefinition_), 0);
+assert.equal(visibleMeaningfulCount(filterModel.expressions, context.isMeaningfulExpressionDefinition_), 0);
+assert.ok(visibleLogicalCount(filterModel.bodyDefinitions) <= 1);
+assert.ok(visibleLogicalCount(filterModel.headDefinitions) <= 1);
+assert.ok(visibleLogicalCount(filterModel.expressions) <= 1);
+assert.equal(cloneSettings.hiddenRows.has(filterLayouts.body.titleRow), false);
+assert.equal(cloneSettings.hiddenRows.has(filterLayouts.head.titleRow), false);
+assert.equal(cloneSettings.hiddenRows.has(filterLayouts.expressions.titleRow), false);
+
+context.setSelectedSettingsCharacter_(cloneSettings, 'すべて');
+context.applySettingsCharacterFilter_(cloneSettings);
+assert.deepEqual(
+  [
+    visibleLogicalCount(filterModel.bodyDefinitions),
+    visibleLogicalCount(filterModel.headDefinitions),
+    visibleLogicalCount(filterModel.expressions),
+  ],
+  [filterModel.bodyDefinitions.length, filterModel.headDefinitions.length, filterModel.expressions.length],
+);
+assert.equal(cloneSettings.hiddenRows.has(filterLayouts.exceptions.titleRow), true);
+const allSelectedEvidenceSheet = cloneMockSheet(cloneSettings);
+assert.equal(snapshotManagedSettingsDataAndValidation(cloneSettings), filterContentBefore);
+
+// 非表示中のAi定義も生成・診断・重複検査の対象になる。
+context.setSelectedSettingsCharacter_(cloneSettings, 'Rena');
+context.applySettingsCharacterFilter_(cloneSettings);
+const hiddenRowsBeforeGeneration = new Set([...cloneSettings.hiddenRows]);
+const hiddenGeneration = context.generateCharacterAssetLists_(cloneSpreadsheet, cloneSettings);
+assert.equal(hiddenGeneration.assets.filter((asset) => asset.character === 'Ai').length, 23);
+assert.equal(hiddenGeneration.assets.filter((asset) => asset.character === 'Rena').length, 23);
+assert.equal(context.selectedSettingsCharacter_(cloneSettings), 'Rena');
+assert.ok([...hiddenRowsBeforeGeneration].some((row) => cloneSettings.hiddenRows.has(row)));
+const hiddenDiagnosticSnapshot = fullSnapshotSheet(cloneSettings);
+const hiddenDiagnostics = context.runNamingDiagnostics_(
+  context.readDefinitionModelFromSettings_(cloneSettings),
+  { selectedCharacterCode: 'Rena' },
+);
+assert.equal(hiddenDiagnostics.ok, true);
+assert.equal(hiddenDiagnostics.characterCounts.length, 2);
+assert.equal(fullSnapshotSheet(cloneSettings), hiddenDiagnosticSnapshot);
+assert.throws(() => context.copyCharacterDefinitions_(cloneSettings, 'Ai', 'Rena'), /すでにあります/);
+
+// 動的追加行を含むB／C／Dの全キャラクター列へ厳格なプルダウンを適用する。
+const characterValidationExpected = {
+  values: ['Ai', 'Rena', 'Narumi'],
+  showDropdown: true,
+  allowInvalid: false,
+};
+[filterLayouts.body, filterLayouts.head, filterLayouts.expressions].forEach((layout) => {
+  for (let index = 0; index < layout.rowCount; index += 1) {
+    const row = layout.dataStartRow + index * layout.rowStep;
+    assert.deepEqual(
+      cloneSettings.cell(row, layout.columns.character).dataValidation,
+      characterValidationExpected,
+    );
+  }
+});
+
+// Aの出力コード変更時だけonEditが候補と表示選択を更新する。
+const onEditSettings = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(onEditSettings);
+context.setSelectedSettingsCharacter_(onEditSettings, 'Narumi');
+context.applySettingsCharacterFilter_(onEditSettings);
+const onEditLayouts = context.resolveSettingsLayouts_(onEditSettings);
+onEditSettings.getRange(15, onEditLayouts.characters.columns.outputCode).setValue('NarumiX');
+context.onEdit({ range: onEditSettings.getRange(15, onEditLayouts.characters.columns.outputCode) });
+assert.equal(context.selectedSettingsCharacter_(onEditSettings), 'すべて');
+assert.deepEqual(
+  onEditSettings.cell(
+    onEditLayouts.body.dataStartRow,
+    onEditLayouts.body.columns.character,
+  ).dataValidation.values,
+  ['Ai', 'Rena', 'NarumiX'],
+);
+
+// レイアウト更新はA～Fの値・数式・定義を保持し、書式・入力規則・表示だけを正常化する。
+context.setSelectedSettingsCharacter_(cloneSettings, 'Rena');
+context.applySettingsCharacterFilter_(cloneSettings);
+const layoutContentBefore = snapshotManagedSettingsContent(cloneSettings);
+const layoutListsBefore = {
+  Ai: fullSnapshotSheet(cloneSpreadsheet.getSheetByName('素材リスト_Ai')),
+  Rena: fullSnapshotSheet(cloneSpreadsheet.getSheetByName('素材リスト_Rena')),
+};
+const layoutUnrelatedBefore = fullSnapshotSheet(cloneUnrelated);
+const layoutModelBefore = context.readDefinitionModelFromSettings_(cloneSettings);
+cloneSettings.cell(filterLayouts.body.dataStartRow, filterLayouts.body.columns.displayName)
+  .style.background = '#FF0000';
+cloneSettings.cell(filterLayouts.body.dataStartRow, filterLayouts.body.columns.character)
+  .dataValidation = undefined;
+cloneSettings.showRows(1, cloneSettings.getMaxRows());
+context.updateSettingsLayout_(cloneSettings);
+assert.equal(snapshotManagedSettingsContent(cloneSettings), layoutContentBefore);
+assert.equal(context.selectedSettingsCharacter_(cloneSettings), 'Rena');
+assert.equal(
+  cloneSettings.cell(filterLayouts.body.dataStartRow, filterLayouts.body.columns.displayName)
+    .style.background,
+  '#FFF4CC',
+);
+assert.deepEqual(
+  cloneSettings.cell(filterLayouts.body.dataStartRow, filterLayouts.body.columns.character)
+    .dataValidation,
+  characterValidationExpected,
+);
+const layoutModelAfter = context.readDefinitionModelFromSettings_(cloneSettings);
+assert.deepEqual(
+  [layoutModelAfter.bodyDefinitions.length, layoutModelAfter.headDefinitions.length,
+    layoutModelAfter.expressions.length],
+  [layoutModelBefore.bodyDefinitions.length, layoutModelBefore.headDefinitions.length,
+    layoutModelBefore.expressions.length],
+);
+assert.equal(
+  fullSnapshotSheet(cloneSpreadsheet.getSheetByName('素材リスト_Ai')),
+  layoutListsBefore.Ai,
+);
+assert.equal(
+  fullSnapshotSheet(cloneSpreadsheet.getSheetByName('素材リスト_Rena')),
+  layoutListsBefore.Rena,
+);
+assert.equal(fullSnapshotSheet(cloneUnrelated), layoutUnrelatedBefore);
+
+// 定義行追加は空き枠を優先し、不足時だけ2行単位で拡張する。
+const entrySpreadsheet = new MockSpreadsheet();
+const entrySettings = entrySpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const entryUnrelated = entrySpreadsheet.addSheet(new MockSheet('共有メモ', 12, 6));
+entryUnrelated.getRange(1, 1).setValue('保持');
+context.buildSettingsPreview_(entrySettings);
+const entryUnrelatedBefore = fullSnapshotSheet(entryUnrelated);
+const entryBaselineNames = context.expandAssetDefinitions_(
+  context.readDefinitionModelFromSettings_(entrySettings),
+).map((asset) => asset.finalName);
+assert.equal(JSON.stringify(entryBaselineNames), JSON.stringify(expectedNames));
+context.setSelectedSettingsCharacter_(entrySettings, 'Ai');
+const addedCharacter = context.addSettingsDefinitionRow_(entrySettings, 'characters');
+const addedBody1 = context.addSettingsDefinitionRow_(entrySettings, 'body');
+const addedBody2 = context.addSettingsDefinitionRow_(entrySettings, 'body');
+const addedBody3 = context.addSettingsDefinitionRow_(entrySettings, 'body');
+const addedHead = context.addSettingsDefinitionRow_(entrySettings, 'head');
+const addedExpression = context.addSettingsDefinitionRow_(entrySettings, 'expressions');
+const addedBlink = context.addSettingsDefinitionRow_(entrySettings, 'blinks');
+assert.deepEqual(
+  [addedBody1.inserted, addedBody2.inserted, addedBody3.inserted],
+  [false, false, true],
+);
+assert.equal(addedHead.inserted, false);
+assert.equal(addedExpression.inserted, false);
+assert.equal(addedBlink.inserted, true);
+assert.equal(addedCharacter.inserted, true);
+const entryLayouts = context.resolveSettingsLayouts_(entrySettings);
+assert.deepEqual(
+  [entryLayouts.characters.rowCount, entryLayouts.body.rowCount, entryLayouts.head.rowCount,
+    entryLayouts.expressions.rowCount, entryLayouts.blinks.rowCount],
+  [4, 15, 14, 24, 4],
+);
+[addedBody1, addedBody2, addedBody3, addedHead, addedExpression].forEach((result) => {
+  const layout = entryLayouts[result.sectionKey];
+  assert.equal(entrySettings.cell(result.row, layout.columns.character).value, 'Ai');
+  assert.deepEqual(
+    entrySettings.cell(result.row, layout.columns.character).dataValidation,
+    characterValidationExpected,
+  );
+});
+assert.ok(entrySettings.merges.some((merge) => (
+  merge.row === addedBody3.row && merge.column === 1 && merge.rows === 2 && merge.columns === 15
+)));
+context.setSelectedSettingsCharacter_(entrySettings, 'すべて');
+const entryBeforeInvalidSelection = fullSnapshotSheet(entrySettings);
+assert.throws(
+  () => context.addSettingsDefinitionRow_(entrySettings, 'body'),
+  /編集対象キャラクター.*現在値: すべて/,
+);
+assert.equal(fullSnapshotSheet(entrySettings), entryBeforeInvalidSelection);
+context.setSelectedSettingsCharacter_(entrySettings, 'Ai');
+assert.equal(entrySettings.maxRows, 196);
+const entryBodyLayout = context.resolveSettingsLayouts_(entrySettings).body;
+entrySettings.getRange(addedBody3.row, entryBodyLayout.columns.displayName).setValue('追加衣装');
+entrySettings.getRange(addedBody3.row, entryBodyLayout.columns.code).setValue('BONUS');
+entrySettings.getRange(addedBody3.row, entryBodyLayout.columns.durability).setValue('4');
+entrySettings.getRange(addedBody3.row, entryBodyLayout.columns.enabled).setValue('✓');
+const entryAssets = context.expandAssetDefinitions_(
+  context.readDefinitionModelFromSettings_(entrySettings),
+);
+assert.equal(entryAssets.length, 24);
+assert.equal(entryAssets.filter((asset) => asset.finalName === 'ADVBody_Ai_BONUS_4.png').length, 1);
+assert.equal(
+  JSON.stringify(
+    entryAssets.filter((asset) => asset.finalName !== 'ADVBody_Ai_BONUS_4.png')
+      .map((asset) => asset.finalName),
+  ),
+  JSON.stringify(expectedNames),
+);
+assert.equal(fullSnapshotSheet(entryUnrelated), entryUnrelatedBefore);
+const entrySettingsEvidenceSheet = cloneMockSheet(entrySettings);
+
+// 旧経路（値設定後に設定全体を再描画）と局所更新経路を同じモック状態で比較する。
+function simulateLegacyBodyDefinitionAdd(sheet) {
+  let modelForAdd = context.readDefinitionModelFromSettings_(sheet);
+  let layoutForAdd = context.resolveSettingsLayouts_(sheet).body;
+  let destination = modelForAdd.bodyDefinitions.find((definition) => (
+    !context.isMeaningfulBodyDefinition_(definition)
+  ));
+  if (!destination) {
+    sheet.insertRowsBefore(layoutForAdd.nextTitleRow, layoutForAdd.rowStep);
+    modelForAdd = context.readDefinitionModelFromSettings_(sheet);
+    layoutForAdd = context.resolveSettingsLayouts_(sheet).body;
+    destination = modelForAdd.bodyDefinitions.find((definition) => (
+      !context.isMeaningfulBodyDefinition_(definition)
+    ));
+  }
+  sheet.getRange(destination.row, layoutForAdd.columns.character).setValue('Ai');
+  if (!sheet.cell(destination.row, layoutForAdd.columns.underwear).value) {
+    sheet.getRange(destination.row, layoutForAdd.columns.underwear).setValue('なし');
+  }
+  if (!sheet.cell(destination.row, layoutForAdd.columns.wet).value) {
+    sheet.getRange(destination.row, layoutForAdd.columns.wet).setValue('なし');
+  }
+  context.updateSettingsLayout_(sheet);
+  return { row: destination.row };
+}
+
+function measureDefinitionAdd(baseSheet, operation, iterations = 7) {
+  const durations = [];
+  let representative = null;
+  for (let index = 0; index < iterations; index += 1) {
+    const sheet = cloneMockSheet(baseSheet, '設定');
+    beginServiceMetrics();
+    const started = performance.now();
+    const result = operation(sheet);
+    const elapsedMs = performance.now() - started;
+    const metrics = endServiceMetrics();
+    durations.push(elapsedMs);
+    if (!representative) representative = { sheet, result, metrics };
+  }
+  durations.sort((a, b) => a - b);
+  return {
+    ...representative,
+    medianMs: Number(durations[Math.floor(durations.length / 2)].toFixed(3)),
+    minMs: Number(durations[0].toFixed(3)),
+    maxMs: Number(durations[durations.length - 1].toFixed(3)),
+  };
+}
+
+const performanceBlankBase = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(performanceBlankBase);
+context.setSelectedSettingsCharacter_(performanceBlankBase, 'Ai');
+context.applySettingsCharacterFilter_(performanceBlankBase);
+const performanceBlankModel = context.readDefinitionModelFromSettings_(performanceBlankBase);
+const performanceBlankRow = performanceBlankModel.bodyDefinitions.find((definition) => (
+  !context.isMeaningfulBodyDefinition_(definition)
+)).row;
+const blankScopeBefore = snapshotWithoutRows(performanceBlankBase, performanceBlankRow, 2);
+const legacyBlankPerformance = measureDefinitionAdd(
+  performanceBlankBase,
+  simulateLegacyBodyDefinitionAdd,
+);
+const optimizedBlankPerformance = measureDefinitionAdd(
+  performanceBlankBase,
+  (sheet) => context.addSettingsDefinitionRow_(sheet, 'body'),
+);
+assert.equal(optimizedBlankPerformance.result.inserted, false);
+assert.equal(
+  snapshotWithoutRows(optimizedBlankPerformance.sheet, performanceBlankRow, 2),
+  blankScopeBefore,
+);
+assert.ok(
+  optimizedBlankPerformance.metrics.totalCalls < legacyBlankPerformance.metrics.totalCalls,
+);
+assert.ok(
+  optimizedBlankPerformance.metrics.touchedCells < legacyBlankPerformance.metrics.touchedCells,
+);
+
+const performanceFullBase = cloneMockSheet(performanceBlankBase, '設定');
+const fullBaseLayout = context.resolveSettingsLayouts_(performanceFullBase).body;
+context.readDefinitionModelFromSettings_(performanceFullBase).bodyDefinitions
+  .filter((definition) => !context.isMeaningfulBodyDefinition_(definition))
+  .forEach((definition, index) => {
+    performanceFullBase.getRange(definition.row, fullBaseLayout.columns.displayName)
+      .setValue(`予約枠${index + 1}`);
+    performanceFullBase.getRange(definition.row, fullBaseLayout.columns.character).setValue('Ai');
+  });
+context.applySettingsCharacterFilter_(performanceFullBase);
+const fullInsertAt = context.resolveSettingsLayouts_(performanceFullBase).body.nextTitleRow - 2;
+const fullScopeBefore = fullSnapshotSheet(performanceFullBase);
+const legacyFullPerformance = measureDefinitionAdd(
+  performanceFullBase,
+  simulateLegacyBodyDefinitionAdd,
+);
+const optimizedFullPerformance = measureDefinitionAdd(
+  performanceFullBase,
+  (sheet) => context.addSettingsDefinitionRow_(sheet, 'body'),
+);
+assert.equal(optimizedFullPerformance.result.inserted, true);
+assert.equal(optimizedFullPerformance.result.row, fullInsertAt);
+assert.equal(
+  normalizedSnapshotWithoutInsertedRows(optimizedFullPerformance.sheet, fullInsertAt, 2),
+  fullScopeBefore,
+);
+assert.ok(
+  optimizedFullPerformance.metrics.totalCalls < legacyFullPerformance.metrics.totalCalls,
+);
+assert.ok(
+  optimizedFullPerformance.metrics.touchedCells < legacyFullPerformance.metrics.touchedCells,
+);
+const optimizedFullLayout = context.resolveSettingsLayouts_(optimizedFullPerformance.sheet).body;
+const templateRow = optimizedFullLayout.dataStartRow;
+assert.deepEqual(
+  optimizedFullPerformance.sheet.cell(fullInsertAt, 1).style,
+  optimizedFullPerformance.sheet.cell(templateRow, 1).style,
+);
+assert.equal(
+  optimizedFullPerformance.sheet.getRowHeight(fullInsertAt),
+  optimizedFullPerformance.sheet.getRowHeight(templateRow),
+);
+assert.equal(
+  context.addSettingsDefinitionRow_.toString().includes('updateSettingsLayout_('),
+  false,
+);
+assert.equal(
+  (context.addSettingsDefinitionRowFromMenu_.toString().match(/SpreadsheetApp\.flush\(\)/g) || []).length,
+  1,
+);
+[
+  'setBackground(', 'setFontColor(', 'setBorder(', 'setRowHeight(', 'setColumnWidth(',
+].forEach((token) => {
+  assert.equal(
+    context.addSettingsDefinitionRow_.toString().includes(token),
+    false,
+    `局所追加本体に広範囲書式処理を含めない: ${token}`,
+  );
+});
+assert.match(context.prepareInsertedSettingsDefinitionRow_.toString(), /PASTE_FORMAT/);
+assert.match(context.prepareInsertedSettingsDefinitionRow_.toString(), /PASTE_DATA_VALIDATION/);
+assert.equal(
+  context.addExactFileExclusion_.toString().includes('applyExceptionValidations_('),
+  false,
+);
+
+const performanceComparison = {
+  evidenceKind: 'ローカルモック比較（実Google Sheetsの秒数保証ではない）',
+  blankSlotReuse: {
+    beforeFullRedraw: {
+      medianMs: legacyBlankPerformance.medianMs,
+      serviceCalls: legacyBlankPerformance.metrics.totalCalls,
+      callsByType: legacyBlankPerformance.metrics.calls,
+      touchedCells: legacyBlankPerformance.metrics.touchedCells,
+      maxMutationCells: legacyBlankPerformance.metrics.maxMutationCells,
+    },
+    afterLocalizedUpdate: {
+      medianMs: optimizedBlankPerformance.medianMs,
+      serviceCalls: optimizedBlankPerformance.metrics.totalCalls,
+      callsByType: optimizedBlankPerformance.metrics.calls,
+      touchedCells: optimizedBlankPerformance.metrics.touchedCells,
+      maxMutationCells: optimizedBlankPerformance.metrics.maxMutationCells,
+    },
+  },
+  twoPhysicalRowInsertion: {
+    beforeFullRedraw: {
+      medianMs: legacyFullPerformance.medianMs,
+      serviceCalls: legacyFullPerformance.metrics.totalCalls,
+      callsByType: legacyFullPerformance.metrics.calls,
+      touchedCells: legacyFullPerformance.metrics.touchedCells,
+      maxMutationCells: legacyFullPerformance.metrics.maxMutationCells,
+    },
+    afterLocalizedUpdate: {
+      medianMs: optimizedFullPerformance.medianMs,
+      serviceCalls: optimizedFullPerformance.metrics.totalCalls,
+      callsByType: optimizedFullPerformance.metrics.calls,
+      touchedCells: optimizedFullPerformance.metrics.touchedCells,
+      maxMutationCells: optimizedFullPerformance.metrics.maxMutationCells,
+    },
+  },
+  codePathAudit: {
+    wholeLayoutUpdateCallsPerAdd: 0,
+    flushCallsInPureAdd: 0,
+    flushCallsInMenuOperation: 1,
+    wideCellByCellFormattingLoop: false,
+    blankReuseMaximumUpdate: '既存2物理行のアンカー値・必要な入力規則・表示状態のみ',
+    insertionMaximumUpdate: '新規2物理行×対象セクション幅（Bodyは59列）',
+  },
+};
+
+// A～Fの各追加経路で、空き枠再利用と満杯時2行挿入が対象外を変更しないことを確認する。
+const localUpdateSectionLabels = {
+  characters: 'キャラクター',
+  body: 'Body',
+  head: 'Head',
+  expressions: '表情',
+  blinks: '目パチ',
+  exceptions: '個別対応',
+};
+
+function clearDefinitionSlotForTest(sheet, sectionKey, row) {
+  const layout = context.resolveSettingsLayouts_(sheet)[sectionKey];
+  [...new Set(Object.values(layout.columns))].forEach((column) => {
+    sheet.getRange(row, column).clearContent();
+  });
+}
+
+function fillDefinitionSlotForTest(sheet, sectionKey, row, index) {
+  const layout = context.resolveSettingsLayouts_(sheet)[sectionKey];
+  if (sectionKey === 'characters') {
+    sheet.getRange(row, layout.columns.referenceName).setValue(`予約キャラ${index + 1}`);
+    sheet.getRange(row, layout.columns.outputCode).setValue(`Reserve${index + 1}`);
+  } else if (sectionKey === 'body') {
+    sheet.getRange(row, layout.columns.displayName).setValue(`予約Body${index + 1}`);
+    sheet.getRange(row, layout.columns.character).setValue('Ai');
+  } else if (sectionKey === 'head') {
+    sheet.getRange(row, layout.columns.displayName).setValue(`予約Head${index + 1}`);
+    sheet.getRange(row, layout.columns.character).setValue('Ai');
+  } else if (sectionKey === 'expressions') {
+    sheet.getRange(row, layout.columns.referenceName).setValue(`予約表情${index + 1}`);
+    sheet.getRange(row, layout.columns.character).setValue('Ai');
+  } else if (sectionKey === 'blinks') {
+    sheet.getRange(row, layout.columns.referenceName).setValue(`予約目パチ${index + 1}`);
+  } else if (sectionKey === 'exceptions') {
+    sheet.getRange(row, layout.columns.operation).setValue('除外');
+    sheet.getRange(row, layout.columns.target).setValue(`予約除外${index + 1}.png`);
+  }
+}
+
+function runDefinitionAddForTest(sheet, sectionKey) {
+  return sectionKey === 'exceptions'
+    ? context.addExactFileExclusion_(sheet, expectedNames[0])
+    : context.addSettingsDefinitionRow_(sheet, sectionKey);
+}
+
+const localUpdateCoverage = {};
+Object.keys(localUpdateSectionLabels).forEach((sectionKey) => {
+  const blankSheet = new MockSheet('設定', 190, 64);
+  context.buildSettingsPreview_(blankSheet);
+  context.setSelectedSettingsCharacter_(blankSheet, 'Ai');
+  let blankLayout = context.resolveSettingsLayouts_(blankSheet)[sectionKey];
+  const blankSpec = context.settingsDefinitionSectionSpec_(sectionKey);
+  let blankDefinitions = context.readSettingsDefinitionsForSection_(
+    blankSheet,
+    blankLayout,
+    sectionKey,
+  );
+  let blankDestination = blankDefinitions.find((definition) => !blankSpec.meaningful(definition));
+  if (!blankDestination) {
+    blankDestination = blankDefinitions[blankDefinitions.length - 1];
+    clearDefinitionSlotForTest(blankSheet, sectionKey, blankDestination.row);
+    blankLayout = context.resolveSettingsLayouts_(blankSheet)[sectionKey];
+  }
+  const blankRowsBefore = blankSheet.maxRows;
+  const blankOutsideBefore = snapshotWithoutRows(blankSheet, blankDestination.row, 2);
+  const blankResult = runDefinitionAddForTest(blankSheet, sectionKey);
+  assert.equal(blankResult.inserted, false, `${sectionKey}: 空き枠を再利用する`);
+  assert.equal(blankResult.row, blankDestination.row, `${sectionKey}: 想定した空き枠を使う`);
+  assert.equal(blankSheet.maxRows, blankRowsBefore, `${sectionKey}: 空き枠では行数を増やさない`);
+  assert.equal(
+    snapshotWithoutRows(blankSheet, blankDestination.row, 2),
+    blankOutsideBefore,
+    `${sectionKey}: 空き枠外を変更しない`,
+  );
+
+  const fullSheet = new MockSheet('設定', 190, 64);
+  context.buildSettingsPreview_(fullSheet);
+  context.setSelectedSettingsCharacter_(fullSheet, 'Ai');
+  let fullLayout = context.resolveSettingsLayouts_(fullSheet)[sectionKey];
+  const fullSpec = context.settingsDefinitionSectionSpec_(sectionKey);
+  context.readSettingsDefinitionsForSection_(fullSheet, fullLayout, sectionKey)
+    .filter((definition) => !fullSpec.meaningful(definition))
+    .forEach((definition, index) => {
+      fillDefinitionSlotForTest(fullSheet, sectionKey, definition.row, index);
+    });
+  fullLayout = context.resolveSettingsLayouts_(fullSheet)[sectionKey];
+  const insertAt = sectionKey === 'exceptions'
+    ? fullSheet.maxRows + 1
+    : fullLayout.nextTitleRow - 2;
+  const fullOutsideBefore = fullSnapshotSheet(fullSheet);
+  const fullResult = runDefinitionAddForTest(fullSheet, sectionKey);
+  assert.equal(fullResult.inserted, true, `${sectionKey}: 満杯時だけ行を挿入する`);
+  assert.equal(fullResult.row, insertAt, `${sectionKey}: セクション末尾へ挿入する`);
+  assert.equal(fullSheet.maxRows, 192, `${sectionKey}: 2物理行だけ追加する`);
+  assert.equal(
+    normalizedSnapshotWithoutInsertedRows(fullSheet, insertAt, 2),
+    fullOutsideBefore,
+    `${sectionKey}: 挿入2行以外の内容・書式を再生成しない`,
+  );
+  const templateRow = fullLayout.dataStartRow;
+  assert.deepEqual(
+    fullSheet.cell(insertAt, 1).style,
+    fullSheet.cell(templateRow, 1).style,
+    `${sectionKey}: テンプレート書式をコピーする`,
+  );
+  assert.equal(
+    fullSheet.getRowHeight(insertAt),
+    fullSheet.getRowHeight(templateRow),
+    `${sectionKey}: テンプレート行高をコピーする`,
+  );
+
+  localUpdateCoverage[localUpdateSectionLabels[sectionKey]] = {
+    blankSlotReused: true,
+    rowsInsertedWhenFull: 2,
+    outsideTargetValuesFormulasFormatsMergesValidationsDimensionsVisibilityUnchanged: true,
+  };
+});
+
+// 未選択／すべてでは値を変えず、設定M5へ移動して現在値を案内する。
+const targetErrorSpreadsheet = new MockSpreadsheet();
+const targetErrorSettings = targetErrorSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+context.buildSettingsPreview_(targetErrorSettings);
+const targetErrorAlerts = [];
+const targetErrorToasts = [];
+targetErrorSpreadsheet.toast = (...args) => targetErrorToasts.push(args.map(String).join('\n'));
+const originalGetActiveSpreadsheet = context.SpreadsheetApp.getActiveSpreadsheet;
+const originalGetUi = context.SpreadsheetApp.getUi;
+const originalFlush = context.SpreadsheetApp.flush;
+context.SpreadsheetApp.getActiveSpreadsheet = () => targetErrorSpreadsheet;
+context.SpreadsheetApp.getUi = () => ({
+  ButtonSet: { OK: 'OK' },
+  alert: (...args) => targetErrorAlerts.push(args.map(String).join('\n')),
+});
+context.SpreadsheetApp.flush = () => recordServiceCall('flush');
+try {
+  targetErrorSettings.getRange(5, 13).setValue('');
+  const blankTargetBefore = fullSnapshotSheet(targetErrorSettings);
+  context.addSettingsDefinitionRowFromMenu_('body');
+  assert.equal(fullSnapshotSheet(targetErrorSettings), blankTargetBefore);
+  assert.equal(targetErrorSpreadsheet.activeSheet, targetErrorSettings);
+  assert.equal(targetErrorSpreadsheet.activeRange, 'M5');
+  assert.match(targetErrorAlerts.at(-1), /現在値: 未選択/);
+  assert.match(targetErrorToasts.at(-1), /現在値: 未選択/);
+
+  targetErrorSettings.getRange(5, 13).setValue('すべて');
+  const allTargetBefore = fullSnapshotSheet(targetErrorSettings);
+  context.addSettingsDefinitionRowFromMenu_('head');
+  assert.equal(fullSnapshotSheet(targetErrorSettings), allTargetBefore);
+  assert.equal(targetErrorSpreadsheet.activeRange, 'M5');
+  assert.match(targetErrorAlerts.at(-1), /現在値: すべて/);
+  assert.match(targetErrorToasts.at(-1), /現在値: すべて/);
+
+  targetErrorSettings.getRange(5, 13).setValue('未登録コード');
+  const unknownTargetBefore = fullSnapshotSheet(targetErrorSettings);
+  context.addSettingsDefinitionRowFromMenu_('expressions');
+  assert.equal(fullSnapshotSheet(targetErrorSettings), unknownTargetBefore);
+  assert.equal(targetErrorSpreadsheet.activeRange, 'M5');
+  assert.match(targetErrorAlerts.at(-1), /現在値: 未登録コード/);
+  assert.match(targetErrorToasts.at(-1), /現在値: 未登録コード/);
+
+  targetErrorSettings.getRange(5, 13).setValue('すべて');
+  const directAllTargetBefore = fullSnapshotSheet(targetErrorSettings);
+  context.addDirectFileName();
+  assert.equal(fullSnapshotSheet(targetErrorSettings), directAllTargetBefore);
+  assert.equal(targetErrorSpreadsheet.activeRange, 'M5');
+  assert.match(targetErrorAlerts.at(-1), /現在値: すべて/);
+  assert.match(targetErrorToasts.at(-1), /現在値: すべて/);
+} finally {
+  context.SpreadsheetApp.getActiveSpreadsheet = originalGetActiveSpreadsheet;
+  context.SpreadsheetApp.getUi = originalGetUi;
+  context.SpreadsheetApp.flush = originalFlush;
+}
+
+// 旧Fタイトルを認識し、非破壊レイアウト更新で正式な個別対応タイトルへ移行する。
+const legacyExceptionSettings = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(legacyExceptionSettings);
+const legacyExceptionLayout = context.resolveSettingsLayouts_(legacyExceptionSettings).exceptions;
+legacyExceptionSettings.getRange(legacyExceptionLayout.titleRow, 1).setValue('F｜例外（将来用・初期状態では非表示）');
+assert.equal(context.resolveSettingsLayouts_(legacyExceptionSettings).exceptions.titleRow, legacyExceptionLayout.titleRow);
+context.updateSettingsLayout_(legacyExceptionSettings);
+assert.equal(legacyExceptionSettings.cell(legacyExceptionLayout.titleRow, 1).value, 'F｜個別対応（通常は非表示）');
+
+// 個別除外は生成済み候補の最終ファイル名を完全一致で1件だけ除外する。
+const exclusionSpreadsheet = new MockSpreadsheet();
+const exclusionSettings = exclusionSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const exclusionUnrelated = exclusionSpreadsheet.addSheet(new MockSheet('連絡事項', 10, 5));
+exclusionUnrelated.getRange(2, 2).setValue('保持');
+context.buildSettingsPreview_(exclusionSettings);
+const exclusionUnrelatedBefore = fullSnapshotSheet(exclusionUnrelated);
+const excludedTarget = 'ADVHead_Ai_SCHOOLUNIFORM_Sad_3_Wet.png';
+const exclusionResult = context.addExactFileExclusion_(exclusionSettings, excludedTarget);
+const exclusionModel = context.readDefinitionModelFromSettings_(exclusionSettings);
+const activeExclusions = exclusionModel.exceptions.filter((rule) => context.isEnabled_(rule.enabled));
+assert.equal(activeExclusions.length, 1);
+assert.deepEqual(
+  [activeExclusions[0].operation, activeExclusions[0].target],
+  ['除外', excludedTarget],
+);
+const exceptionLayout = context.resolveSettingsLayouts_(exclusionSettings).exceptions;
+assert.deepEqual(
+  exclusionSettings.cell(exclusionResult.row, exceptionLayout.columns.operation).dataValidation,
+  { values: ['除外', '直接追加'], showDropdown: true, allowInvalid: false },
+);
+const excludedAssets = context.expandAssetDefinitions_(exclusionModel);
+assert.equal(excludedAssets.length, 22);
+assert.equal(excludedAssets.some((asset) => asset.finalName === excludedTarget), false);
+assert.equal(
+  excludedAssets.some((asset) => asset.finalName === 'ADVHead_Ai_SCHOOLUNIFORM_Sad_3.png'),
+  true,
+);
+const exclusionReadOnlySnapshot = fullSnapshotSheet(exclusionSettings);
+const exclusionDiagnostics = context.runNamingDiagnostics_(exclusionModel);
+assert.equal(exclusionDiagnostics.ok, true);
+assert.equal(exclusionDiagnostics.totalCount, 22);
+assert.equal(exclusionDiagnostics.excludedCount, 1);
+assert.equal(exclusionDiagnostics.activeExclusionRuleCount, 1);
+assert.match(context.formatNamingDiagnostics_(exclusionDiagnostics), /除外1件/);
+assert.equal(fullSnapshotSheet(exclusionSettings), exclusionReadOnlySnapshot);
+const exclusionBeforeRejectedAdds = fullSnapshotSheet(exclusionSettings);
+assert.throws(
+  () => context.addExactFileExclusion_(exclusionSettings, excludedTarget),
+  /すでに除外対象/,
+);
+assert.throws(
+  () => context.addExactFileExclusion_(exclusionSettings, 'ADVHead_Ai_NOT_FOUND.png'),
+  /生成されません/,
+);
+assert.throws(
+  () => context.addExactFileExclusion_(exclusionSettings, ''),
+  /入力してください/,
+);
+assert.equal(fullSnapshotSheet(exclusionSettings), exclusionBeforeRejectedAdds);
+context.showIndividualSettings_(exclusionSettings, true);
+assert.equal(exclusionSettings.hiddenRows.has(exceptionLayout.titleRow), false);
+const exclusionSettingsEvidenceSheet = cloneMockSheet(exclusionSettings);
+context.showIndividualSettings_(exclusionSettings, false);
+assert.equal(exclusionSettings.hiddenRows.has(exceptionLayout.titleRow), true);
+const exclusionGeneration = context.generateCharacterAssetLists_(
+  exclusionSpreadsheet,
+  exclusionSettings,
+);
+assert.equal(exclusionGeneration.assets.length, 22);
+assert.equal(exclusionGeneration.assets.some((asset) => asset.finalName === excludedTarget), false);
+const exclusionListEvidenceSheet = cloneMockSheet(
+  exclusionSpreadsheet.getSheetByName('素材リスト_Ai'),
+);
+assert.equal(fullSnapshotSheet(exclusionUnrelated), exclusionUnrelatedBefore);
+const disabledExclusionModel = JSON.parse(JSON.stringify(exclusionModel));
+disabledExclusionModel.exceptions[0].enabled = '';
+assert.equal(context.expandAssetDefinitions_(disabledExclusionModel).length, 23);
+const unsupportedExceptionModel = JSON.parse(JSON.stringify(model));
+unsupportedExceptionModel.exceptions = [{ operation: '別名', target: expectedNames[0], enabled: '✓' }];
+assert.ok(context.runNamingDiagnostics_(unsupportedExceptionModel).issues.some((issue) => (
+  issue.includes('処理が未対応')
+)));
+const blankExceptionModel = JSON.parse(JSON.stringify(model));
+blankExceptionModel.exceptions = [{ operation: '除外', target: '', enabled: '✓' }];
+assert.ok(context.runNamingDiagnostics_(blankExceptionModel).issues.some((issue) => (
+  issue.includes('対象ファイル名が空欄')
+)));
+const staleExceptionModel = JSON.parse(JSON.stringify(model));
+staleExceptionModel.exceptions = [{ operation: '除外', target: 'ADVHead_Ai_NOT_FOUND.png', enabled: '✓' }];
+assert.ok(context.runNamingDiagnostics_(staleExceptionModel).issues.some((issue) => (
+  issue.includes('現在の定義から生成されません')
+)));
+const excludedInvalidNameModel = JSON.parse(JSON.stringify(model));
+excludedInvalidNameModel.bodyDefinitions[0].assetSetCode = 'BAD/SET';
+const excludedInvalidTarget = context.expandAssetDefinitionsBase_(excludedInvalidNameModel)[0].finalName;
+excludedInvalidNameModel.exceptions = [{ operation: '除外', target: excludedInvalidTarget, enabled: '✓' }];
+assert.ok(context.runNamingDiagnostics_(excludedInvalidNameModel).issues.some((issue) => (
+  issue.includes('使用できない文字')
+)));
+
+// 任意ファイル名の直接追加は既存F領域へ1件保存し、再生成時だけ対象キャラクターへ加える。
+const directSpreadsheet = new MockSpreadsheet();
+const directSettings = directSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const directUnrelated = directSpreadsheet.addSheet(new MockSheet('制作メモ', 12, 6));
+directUnrelated.getRange(2, 2).setValue('直接追加中も保持');
+context.buildSettingsPreview_(directSettings);
+const directLayoutBeforeAdd = context.resolveSettingsLayouts_(directSettings).exceptions;
+directSettings
+  .getRange(directLayoutBeforeAdd.headerRow, directLayoutBeforeAdd.columns.replacement)
+  .setValue('備考（命名には不使用）');
+assert.doesNotThrow(() => context.validateSettingsSchemaForDataReset_(directSettings));
+const directUnrelatedBefore = fullSnapshotSheet(directUnrelated);
+const directInitialGeneration = context.generateCharacterAssetLists_(
+  directSpreadsheet,
+  directSettings,
+);
+assert.equal(directInitialGeneration.assets.length, 23);
+assert.equal(directInitialGeneration.directCount, 0);
+const directListBeforeRegistration = directSpreadsheet.getSheetByName('素材リスト_Ai');
+const directListBeforeRegistrationSnapshot = fullSnapshotSheet(directListBeforeRegistration);
+const directFinalName = 'ADVBonus_Ai_OnlyOne.png';
+beginServiceMetrics();
+const directAddResult = context.addDirectFileName_(
+  directSettings,
+  'Ai',
+  directFinalName,
+);
+const directAddMetrics = endServiceMetrics();
+const directLayout = context.resolveSettingsLayouts_(directSettings).exceptions;
+assert.equal(
+  directSettings.cell(directLayout.headerRow, directLayout.columns.replacement).value,
+  '対象キャラクター（直接追加）／備考',
+);
+assert.equal(fullSnapshotSheet(directListBeforeRegistration), directListBeforeRegistrationSnapshot);
+assert.equal(fullSnapshotSheet(directUnrelated), directUnrelatedBefore);
+const directModel = context.readDefinitionModelFromSettings_(directSettings);
+const directRule = directModel.exceptions.find((rule) => rule.row === directAddResult.row);
+assert.deepEqual(
+  [directRule.operation, directRule.target, directRule.replacement, directRule.enabled],
+  ['直接追加', directFinalName, 'Ai', '✓'],
+);
+assert.deepEqual(
+  directSettings.cell(directAddResult.row, directLayout.columns.operation).dataValidation,
+  { values: ['除外', '直接追加'], showDropdown: true, allowInvalid: false },
+);
+const directAssets24 = context.expandAssetDefinitions_(directModel);
+assert.equal(directAssets24.length, 24);
+assert.equal(
+  JSON.stringify(directAssets24.slice(0, 23).map((asset) => asset.finalName)),
+  JSON.stringify(expectedNames),
+);
+const directAsset = directAssets24.find((asset) => asset.finalName === directFinalName);
+assert.ok(directAsset);
+assert.deepEqual(
+  [
+    directAsset.source,
+    directAsset.type,
+    directAsset.character,
+    directAsset.assetSet,
+    directAsset.durability,
+    directAsset.expression,
+    directAsset.blink,
+    directAsset.underwear,
+    directAsset.wet,
+  ],
+  ['direct', '個別追加', 'Ai', '—', '—', '—', '—', '—', '—'],
+);
+const directDiagnosticsSnapshot = fullSnapshotSheet(directSettings);
+const directDiagnostics = context.runNamingDiagnostics_(directModel);
+assert.equal(directDiagnostics.ok, true);
+assert.equal(directDiagnostics.bodyCount, 5);
+assert.equal(directDiagnostics.headCount, 18);
+assert.equal(directDiagnostics.directCount, 1);
+assert.equal(directDiagnostics.totalCount, 24);
+assert.match(context.formatNamingDiagnostics_(directDiagnostics), /個別追加 1件/);
+assert.equal(fullSnapshotSheet(directSettings), directDiagnosticsSnapshot);
+const directGeneration24 = context.generateCharacterAssetLists_(
+  directSpreadsheet,
+  directSettings,
+);
+assert.equal(directGeneration24.assets.length, 24);
+assert.equal(directGeneration24.bodyCount, 5);
+assert.equal(directGeneration24.headCount, 18);
+assert.equal(directGeneration24.directCount, 1);
+const directList24 = directSpreadsheet.getSheetByName('素材リスト_Ai');
+assert.equal(directList24.cell(6, 1).value, 'Body 5件 / Head 18件 / 個別追加 1件 / 合計 24件');
+const directStarts = context.listColumnStarts_();
+const directListRow = 11 + 23;
+assert.equal(directList24.cell(directListRow, directStarts.type).value, '個別追加');
+assert.equal(directList24.cell(directListRow, directStarts.assetSet).value, '—');
+assert.equal(directList24.cell(directListRow, directStarts.finalName).value, directFinalName);
+assert.equal(directList24.cell(directListRow, directStarts.finalName).formula, '');
+const directList24EvidenceSheet = cloneMockSheet(directList24);
+context.showIndividualSettings_(directSettings, true);
+const directSettingsEvidenceSheet = cloneMockSheet(directSettings);
+context.showIndividualSettings_(directSettings, false);
+
+directSettings
+  .getRange(directAddResult.row, directLayout.columns.enabled)
+  .setValue('');
+const directDisabledModel = context.readDefinitionModelFromSettings_(directSettings);
+assert.equal(context.expandAssetDefinitions_(directDisabledModel).length, 23);
+const directGeneration23AfterDisable = context.generateCharacterAssetLists_(
+  directSpreadsheet,
+  directSettings,
+);
+assert.equal(directGeneration23AfterDisable.assets.length, 23);
+assert.equal(directGeneration23AfterDisable.directCount, 0);
+assert.equal(
+  directSpreadsheet.getSheetByName('素材リスト_Ai').cell(6, 1).value,
+  'Body 5件 / Head 18件 / 個別追加 0件 / 合計 23件',
+);
+const directList23AfterDisableEvidenceSheet = cloneMockSheet(
+  directSpreadsheet.getSheetByName('素材リスト_Ai'),
+);
+directSettings
+  .getRange(directAddResult.row, directLayout.columns.enabled)
+  .setValue('✓');
+assert.equal(
+  context.expandAssetDefinitions_(
+    context.readDefinitionModelFromSettings_(directSettings),
+  ).length,
+  24,
+);
+
+const directRejectedSnapshot = fullSnapshotSheet(directSettings);
+assert.throws(
+  () => context.addDirectFileName_(directSettings, 'Ai', expectedNames[0]),
+  /組み合わせ定義から生成済み/,
+);
+assert.throws(
+  () => context.addDirectFileName_(directSettings, 'Ai', directFinalName),
+  /すでに登録/,
+);
+[
+  ['', /入力してください/],
+  ['BAD/NAME.png', /使用できない文字/],
+  ['BAD\nNAME.png', /使用できない文字/],
+  ['NOT_PNG.jpg', /拡張子/],
+  [' ADVBonus_Ai_Space.png', /先頭または末尾/],
+  ['ADVHead_Rena_BONUS_Default_1.png', /編集対象「Ai」|対象キャラクター「Ai」/],
+].forEach(([invalidValue, expectedError]) => {
+  assert.throws(
+    () => context.addDirectFileName_(directSettings, 'Ai', invalidValue),
+    expectedError,
+  );
+});
+assert.equal(fullSnapshotSheet(directSettings), directRejectedSnapshot);
+
+const similarSettings = new MockSheet('設定', 190, 64);
+context.buildSettingsPreview_(similarSettings);
+context.addDirectFileName_(similarSettings, 'Ai', directFinalName);
+const similarDirectName = 'ADVBonus_Ai_OnlyOne_v2.png';
+context.addDirectFileName_(similarSettings, 'Ai', similarDirectName);
+const similarDirectNames = context.expandAssetDefinitions_(
+  context.readDefinitionModelFromSettings_(similarSettings),
+).map((asset) => asset.finalName);
+assert.equal(similarDirectNames.includes(directFinalName), true);
+assert.equal(similarDirectNames.includes(similarDirectName), true);
+assert.equal(similarDirectNames.length, 25);
+
+['', 'すべて', '未登録コード'].forEach((selectedValue) => {
+  const invalidTargetSettings = new MockSheet('設定', 190, 64);
+  context.buildSettingsPreview_(invalidTargetSettings);
+  invalidTargetSettings.getRange(5, 13).setValue(selectedValue);
+  const before = fullSnapshotSheet(invalidTargetSettings);
+  assert.throws(
+    () => context.addDirectFileName_(
+      invalidTargetSettings,
+      selectedValue === 'Ai' ? 'Ai' : '',
+      'ADVBonus_Ai_InvalidTarget.png',
+    ),
+    (error) => error && error.code === 'EDIT_TARGET_REQUIRED',
+  );
+  assert.equal(fullSnapshotSheet(invalidTargetSettings), before);
+});
+
+const renaDirectSpreadsheet = new MockSpreadsheet();
+const renaDirectSettings = renaDirectSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+context.buildSettingsPreview_(renaDirectSettings);
+renaDirectSettings.getRange(13, 25).setValue('✓');
+renaDirectSettings.getRange(5, 13).setValue('Rena');
+const renaDirectName = 'ADVBonus_Rena_OnlyOne.png';
+context.addDirectFileName_(renaDirectSettings, 'Rena', renaDirectName);
+const renaDirectAssets = context.expandAssetDefinitions_(
+  context.readDefinitionModelFromSettings_(renaDirectSettings),
+);
+const renaDirectGrouped = context.groupAssetsByCharacter_(renaDirectAssets);
+assert.equal(renaDirectGrouped.get('Ai').length, 23);
+assert.equal(renaDirectGrouped.get('Ai').some((asset) => asset.finalName === renaDirectName), false);
+assert.equal(renaDirectGrouped.get('Rena').length, 1);
+assert.equal(renaDirectGrouped.get('Rena')[0].finalName, renaDirectName);
+const renaDirectGeneration = context.generateCharacterAssetLists_(
+  renaDirectSpreadsheet,
+  renaDirectSettings,
+);
+assert.equal(
+  renaDirectGeneration.assets.filter((asset) => asset.character === 'Ai').length,
+  23,
+);
+assert.equal(
+  renaDirectGeneration.assets.filter((asset) => asset.character === 'Rena').length,
+  1,
+);
+
+const conflictingDirectModel = cloneModel(directModel);
+conflictingDirectModel.exceptions.push({
+  operation: '除外',
+  target: directFinalName,
+  replacement: '',
+  enabled: '✓',
+});
+const conflictingDirectDiagnostics = context.runNamingDiagnostics_(conflictingDirectModel);
+assert.ok(conflictingDirectDiagnostics.issues.some((issue) => (
+  issue.includes('直接追加と個別除外が矛盾')
+)));
+assert.equal(context.expandAssetDefinitions_(conflictingDirectModel).length, 23);
+const invalidDirectModel = cloneModel(model);
+invalidDirectModel.exceptions = [{
+  operation: '直接追加',
+  target: 'BAD/NAME.txt',
+  replacement: '未登録',
+  enabled: '✓',
+}];
+const invalidDirectDiagnostics = context.runNamingDiagnostics_(invalidDirectModel);
+assert.ok(invalidDirectDiagnostics.issues.some((issue) => issue.includes('使用できない文字')));
+assert.ok(invalidDirectDiagnostics.issues.some((issue) => issue.includes('登録外')));
+assert.equal(fullSnapshotSheet(directUnrelated), directUnrelatedBefore);
+assert.equal(
+  context.addDirectFileName_.toString().includes('generateCharacterAssetLists_('),
+  false,
+);
+assert.equal(context.addDirectFileName_.toString().includes('updateSettingsLayout_('), false);
+assert.equal(context.addDirectFileName_.toString().includes('buildSettingsPreview_('), false);
+assert.equal(context.addDirectFileName_.toString().includes('preparePreviewSheet_('), false);
+assert.equal(directAddMetrics.calls.setBackground || 0, 0);
+assert.equal((directAddMetrics.calls.merge || 0), 0);
+assert.equal(directAddMetrics.calls.setBorder || 0, 0);
+assert.equal(directAddMetrics.calls.clearSheet || 0, 0);
+
+// 完全初期化は確認完全一致と退避成功を必須にし、一覧と無関係シートを変更しない。
+const initSpreadsheet = new MockSpreadsheet();
+const initSettings = initSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const initUnrelated = initSpreadsheet.addSheet(new MockSheet('制作メモ', 18, 8));
+initUnrelated.getRange(2, 2).setValue('保持');
+context.buildSettingsPreview_(initSettings);
+initSettings.getRange(13, 25).setValue('✓');
+context.copyCharacterDefinitions_(initSettings, 'Ai', 'Rena');
+context.generateCharacterAssetLists_(initSpreadsheet, initSettings);
+const initModel = context.readDefinitionModelFromSettings_(initSettings);
+const initRenaRows = context.definitionRowsForCharacter_(initModel, 'Rena');
+initSettings.getRange(initRenaRows.body[0].row, 1).setFormula('="Rena退避確認"');
+initSettings.setRowHeight(initRenaRows.body[0].row, 47);
+initSettings.setColumnWidth(1, 233);
+const collisionBackup = initSpreadsheet.addSheet(
+  new MockSheet('退避_設定_20260717_123456', 10, 5),
+);
+collisionBackup.hideSheet();
+const initAiListBefore = fullSnapshotSheet(initSpreadsheet.getSheetByName('素材リスト_Ai'));
+const initRenaListBefore = fullSnapshotSheet(initSpreadsheet.getSheetByName('素材リスト_Rena'));
+const initUnrelatedBefore = fullSnapshotSheet(initUnrelated);
+
+const initNoopBefore = fullSnapshotSheet(initSettings);
+const initNamesBeforeNoop = initSpreadsheet.getSheets().map((sheet) => sheet.getName()).sort();
+assert.equal(
+  JSON.stringify(context.initializeSettingsCompletely_(
+    initSpreadsheet,
+    initSettings,
+    '',
+    new Date('2026-07-17T12:34:56Z'),
+  )),
+  JSON.stringify({ cancelled: true, backupName: null }),
+);
+assert.equal(fullSnapshotSheet(initSettings), initNoopBefore);
+assert.deepEqual(
+  initSpreadsheet.getSheets().map((sheet) => sheet.getName()).sort(),
+  initNamesBeforeNoop,
+);
+
+const originalInitCopyTo = initSettings.copyTo;
+initSettings.copyTo = () => { throw new Error('検証用の退避失敗'); };
+assert.throws(
+  () => context.initializeSettingsCompletely_(
+    initSpreadsheet,
+    initSettings,
+    '初期化',
+    new Date('2026-07-17T12:34:56Z'),
+  ),
+  /設定は変更していません/,
+);
+initSettings.copyTo = originalInitCopyTo;
+assert.equal(fullSnapshotSheet(initSettings), initNoopBefore);
+
+// 旧上部UI由来の入力規則が残っていても、退避には保存し、初期化後の正式UIからは除去する。
+initSettings.cell(5, 25).dataValidation = { values: ['旧表示モード'] };
+initSettings.cell(5, 26).dataValidation = { values: ['旧表示モード'] };
+initSettings.cell(6, 64).dataValidation = { values: ['旧表示モード'] };
+const settingsBeforeSuccessfulBackup = fullSnapshotSheet(initSettings);
+const structureBeforeDataInitialization = structureAndFormattingSnapshot(initSettings);
+const successfulInitialization = context.initializeSettingsCompletely_(
+  initSpreadsheet,
+  initSettings,
+  '初期化',
+  new Date('2026-07-17T12:34:56Z'),
+);
+assert.equal(successfulInitialization.backupName, '退避_設定_20260717_123456_2');
+const settingsBackup = initSpreadsheet.getSheetByName(successfulInitialization.backupName);
+assert.ok(settingsBackup);
+assert.equal(settingsBackup.visible, false);
+assert.equal(fullSnapshotSheet(settingsBackup), settingsBeforeSuccessfulBackup);
+const resetModel = context.readDefinitionModelFromSettings_(initSettings);
+assert.equal(context.expandAssetDefinitions_(resetModel).length, 23);
+assert.equal(initSettings.cell(5, 1).value, '編集対象キャラクター');
+assert.equal(initSettings.cell(5, 13).value, 'Ai');
+assert.deepEqual(
+  initSettings.cell(5, 13).dataValidation,
+  { values: ['Ai', 'Rena', 'Narumi', 'すべて'], showDropdown: true, allowInvalid: false },
+);
+assert.deepEqual(dataValidationCoordinates(initSettings, 5, 6, 1, 64), ['5:13']);
+assert.equal(initSettings.hiddenRows.has(5), false);
+assert.equal(initSettings.hiddenRows.has(6), false);
+assert.equal(
+  structureAndFormattingSnapshot(initSettings),
+  structureBeforeDataInitialization,
+  'データ初期化では書式・結合・行列寸法・非表示状態を変更しない',
+);
+assert.deepEqual(
+  [context.definitionRowsForCharacter_(resetModel, 'Rena').body.length,
+    context.definitionRowsForCharacter_(resetModel, 'Rena').head.length,
+    context.definitionRowsForCharacter_(resetModel, 'Rena').expressions.length],
+  [0, 0, 0],
+);
+assert.equal(
+  fullSnapshotSheet(initSpreadsheet.getSheetByName('素材リスト_Ai')),
+  initAiListBefore,
+);
+assert.equal(
+  fullSnapshotSheet(initSpreadsheet.getSheetByName('素材リスト_Rena')),
+  initRenaListBefore,
+);
+assert.equal(fullSnapshotSheet(initUnrelated), initUnrelatedBefore);
+const settingsBackupEvidenceSheet = cloneMockSheet(settingsBackup);
+const initializedSettingsEvidenceSheet = cloneMockSheet(initSettings);
+
+// 正式スキーマを認識できない場合は、退避だけを残してデータ変更0件で停止する。
+const invalidSchemaSpreadsheet = new MockSpreadsheet();
+const invalidSchemaSettings = invalidSchemaSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+context.buildSettingsPreview_(invalidSchemaSettings);
+const invalidSchemaLayouts = context.resolveSettingsLayouts_(invalidSchemaSettings);
+invalidSchemaSettings.getRange(
+  invalidSchemaLayouts.body.headerRow,
+  invalidSchemaLayouts.body.columns.code,
+).setValue('破損した列名');
+const invalidSchemaBefore = fullSnapshotSheet(invalidSchemaSettings);
+assert.throws(
+  () => context.initializeSettingsCompletely_(
+    invalidSchemaSpreadsheet,
+    invalidSchemaSettings,
+    '初期化',
+    new Date('2026-07-17T12:34:57Z'),
+  ),
+  /正式な設定レイアウトを認識できない.*データは変更していません/,
+);
+const invalidSchemaBackups = invalidSchemaSpreadsheet.getSheets().filter((sheet) => (
+  sheet.getName().startsWith('退避_設定_20260717_123457')
+));
+assert.equal(invalidSchemaBackups.length, 1);
+assert.equal(invalidSchemaBackups[0].visible, false);
+assert.equal(fullSnapshotSheet(invalidSchemaBackups[0]), invalidSchemaBefore);
+assert.equal(fullSnapshotSheet(invalidSchemaSettings), invalidSchemaBefore);
+
+// 旧完全初期化（二重全体描画）と、新しいデータ専用初期化を同じ設定で比較する。
+function measureCompleteInitialization(baseSheet, operation, iterations = 7) {
+  const durations = [];
+  let representative = null;
+  for (let index = 0; index < iterations; index += 1) {
+    const spreadsheetForRun = new MockSpreadsheet();
+    const sheetForRun = spreadsheetForRun.addSheet(cloneMockSheet(baseSheet, '設定'));
+    sheetForRun.visible = true;
+    spreadsheetForRun.addSheet(new MockSheet('退避先表示用', 10, 5));
+    beginServiceMetrics();
+    const started = performance.now();
+    const result = operation(spreadsheetForRun, sheetForRun, index);
+    const elapsedMs = performance.now() - started;
+    const metrics = endServiceMetrics();
+    durations.push(elapsedMs);
+    if (!representative) {
+      representative = { spreadsheet: spreadsheetForRun, sheet: sheetForRun, result, metrics };
+    }
+  }
+  durations.sort((a, b) => a - b);
+  return {
+    ...representative,
+    medianMs: Number(durations[Math.floor(durations.length / 2)].toFixed(3)),
+    minMs: Number(durations[0].toFixed(3)),
+    maxMs: Number(durations[durations.length - 1].toFixed(3)),
+  };
+}
+
+function simulateLegacyCompleteInitialization(spreadsheetForRun, sheetForRun) {
+  context.createSettingsBackup_(
+    spreadsheetForRun,
+    sheetForRun,
+    new Date('2026-07-18T12:00:00Z'),
+  );
+  const resetSheet = context.preparePreviewSheet_(
+    spreadsheetForRun,
+    '設定',
+    190,
+    64,
+  );
+  context.buildSettingsPreview_(resetSheet);
+  // 修正前はbuildSettingsPreview_の末尾から、この全体整形がもう一度呼ばれていた。
+  context.updateSettingsLayout_(resetSheet);
+  return { mode: 'legacy-double-full-draw' };
+}
+
+const initializationPerformanceBase = cloneMockSheet(settingsBackup, '設定');
+initializationPerformanceBase.visible = true;
+const legacyInitializationPerformance = measureCompleteInitialization(
+  initializationPerformanceBase,
+  simulateLegacyCompleteInitialization,
+);
+const dataOnlyInitializationPerformance = measureCompleteInitialization(
+  initializationPerformanceBase,
+  (spreadsheetForRun, sheetForRun) => context.resetSettingsDataToInitial_(
+    spreadsheetForRun,
+    sheetForRun,
+    '初期化',
+    new Date('2026-07-18T12:00:00Z'),
+  ),
+);
+const newInitializationCalls = dataOnlyInitializationPerformance.metrics.calls;
+assert.equal(newInitializationCalls.setBackground || 0, 0);
+assert.equal(newInitializationCalls.setBorder || 0, 0);
+assert.equal(newInitializationCalls.formatOther || 0, 0);
+assert.equal(newInitializationCalls.merge || 0, 0);
+assert.equal(newInitializationCalls.columnWidth || 0, 0);
+assert.equal(newInitializationCalls.rowHeight || 0, 0);
+assert.equal(newInitializationCalls.structure || 0, 0);
+assert.equal(newInitializationCalls.clearSheet || 0, 0);
+assert.equal(
+  structureAndFormattingSnapshot(dataOnlyInitializationPerformance.sheet),
+  structureAndFormattingSnapshot(initializationPerformanceBase),
+);
+assert.equal(
+  context.resetSettingsDataToInitial_.toString().includes('preparePreviewSheet_('),
+  false,
+);
+assert.equal(
+  context.resetSettingsDataToInitial_.toString().includes('buildSettingsPreview_('),
+  false,
+);
+assert.equal(
+  context.resetSettingsDataToInitial_.toString().includes('updateSettingsLayout_('),
+  false,
+);
+[
+  'setGridBase_(', 'styleSettingsSection_(', 'drawSettingsTable_(', 'mergeAndStyle_(',
+].forEach((token) => {
+  assert.equal(context.resetSettingsDataToInitial_.toString().includes(token), false);
+  assert.equal(context.resetSettingsLogicalData_.toString().includes(token), false);
+});
+assert.equal(
+  context.buildSettingsPreview_.toString().includes('updateSettingsLayout_('),
+  false,
+);
+
+const initializationPerformanceComparison = {
+  evidenceKind: 'ローカルモック比較（実Google Sheetsの秒数保証ではない）',
+  comparedOperation: '完全初期化そのもの',
+  legacyDoubleFullDraw: {
+    medianMs: legacyInitializationPerformance.medianMs,
+    serviceCalls: legacyInitializationPerformance.metrics.totalCalls,
+    callsByType: legacyInitializationPerformance.metrics.calls,
+    touchedCells: legacyInitializationPerformance.metrics.touchedCells,
+    maxMutationCells: legacyInitializationPerformance.metrics.maxMutationCells,
+    callPath: [
+      'initializeSettingsCompletely_',
+      'createSettingsBackup_',
+      'preparePreviewSheet_',
+      'buildSettingsPreview_',
+      'updateSettingsLayout_（buildSettingsPreview_内部）',
+    ],
+  },
+  dataOnlyReset: {
+    medianMs: dataOnlyInitializationPerformance.medianMs,
+    serviceCalls: dataOnlyInitializationPerformance.metrics.totalCalls,
+    callsByType: dataOnlyInitializationPerformance.metrics.calls,
+    touchedCells: dataOnlyInitializationPerformance.metrics.touchedCells,
+    maxMutationCells: dataOnlyInitializationPerformance.metrics.maxMutationCells,
+    callPath: [
+      'initializeSettingsCompletely_（互換委譲）',
+      'resetSettingsDataToInitial_',
+      'createSettingsBackup_',
+      'validateSettingsSchemaForDataReset_',
+      'resetSettingsLogicalData_',
+    ],
+  },
+  prohibitedOperationsInDataReset: {
+    setBackground: newInitializationCalls.setBackground || 0,
+    mergeOrBreakApart: newInitializationCalls.merge || 0,
+    setBorder: newInitializationCalls.setBorder || 0,
+    otherFormatting: newInitializationCalls.formatOther || 0,
+    setColumnWidths: newInitializationCalls.columnWidth || 0,
+    setRowHeights: newInitializationCalls.rowHeight || 0,
+    structuralRowsOrColumns: newInitializationCalls.structure || 0,
+    fullSheetClear: newInitializationCalls.clearSheet || 0,
+  },
+};
+
+// レイアウト修復は設定を非表示にし、認識可能なら全体整形1回だけを実行する。
+const repairSpreadsheet = new MockSpreadsheet();
+const repairSettings = repairSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+const repairUnrelated = repairSpreadsheet.addSheet(new MockSheet('制作進行', 10, 5));
+repairUnrelated.getRange(1, 1).setValue('保持');
+context.buildSettingsPreview_(repairSettings);
+const repairUnrelatedBefore = fullSnapshotSheet(repairUnrelated);
+const originalUpdateSettingsLayout = context.updateSettingsLayout_;
+const originalBuildSettingsPreview = context.buildSettingsPreview_;
+let repairUpdateCalls = 0;
+let repairBuildCalls = 0;
+let repairHiddenObserved = false;
+context.updateSettingsLayout_ = (sheet) => {
+  repairUpdateCalls += 1;
+  repairHiddenObserved = repairHiddenObserved || !sheet.visible;
+  return originalUpdateSettingsLayout(sheet);
+};
+context.buildSettingsPreview_ = (sheet) => {
+  repairBuildCalls += 1;
+  repairHiddenObserved = repairHiddenObserved || !sheet.visible;
+  return originalBuildSettingsPreview(sheet);
+};
+let repairResult;
+let repairServiceMetrics;
+beginServiceMetrics();
+try {
+  repairResult = context.repairSettingsLayout_(
+    repairSpreadsheet,
+    repairSettings,
+    '修復',
+    new Date('2026-07-18T13:00:00Z'),
+  );
+} finally {
+  repairServiceMetrics = endServiceMetrics();
+  context.updateSettingsLayout_ = originalUpdateSettingsLayout;
+  context.buildSettingsPreview_ = originalBuildSettingsPreview;
+}
+assert.equal(repairUpdateCalls, 1);
+assert.equal(repairBuildCalls, 0);
+assert.equal(repairHiddenObserved, true);
+assert.equal(repairResult.fullDrawPasses, 1);
+assert.equal(repairSettings.visible, true);
+assert.equal(repairSpreadsheet.activeSheet, repairSettings);
+assert.equal(fullSnapshotSheet(repairUnrelated), repairUnrelatedBefore);
+assert.equal(repairResult.backupSheet.visible, false);
+
+// A～Fを認識できない場合も、非表示のまま正式スキーマを1回だけ再構築する。
+const rebuildSpreadsheet = new MockSpreadsheet();
+const rebuildSettings = rebuildSpreadsheet.addSheet(new MockSheet('設定', 40, 12));
+let rebuildUpdateCalls = 0;
+let rebuildBuildCalls = 0;
+let rebuildHiddenObserved = false;
+context.updateSettingsLayout_ = (sheet) => {
+  rebuildUpdateCalls += 1;
+  rebuildHiddenObserved = rebuildHiddenObserved || !sheet.visible;
+  return originalUpdateSettingsLayout(sheet);
+};
+context.buildSettingsPreview_ = (sheet) => {
+  rebuildBuildCalls += 1;
+  rebuildHiddenObserved = rebuildHiddenObserved || !sheet.visible;
+  return originalBuildSettingsPreview(sheet);
+};
+let rebuildResult;
+let rebuildServiceMetrics;
+beginServiceMetrics();
+try {
+  rebuildResult = context.repairSettingsLayout_(
+    rebuildSpreadsheet,
+    rebuildSettings,
+    '修復',
+    new Date('2026-07-18T13:00:01Z'),
+  );
+} finally {
+  rebuildServiceMetrics = endServiceMetrics();
+  context.updateSettingsLayout_ = originalUpdateSettingsLayout;
+  context.buildSettingsPreview_ = originalBuildSettingsPreview;
+}
+assert.equal(rebuildUpdateCalls, 0);
+assert.equal(rebuildBuildCalls, 1);
+assert.equal(rebuildHiddenObserved, true);
+assert.equal(rebuildResult.fullDrawPasses, 1);
+assert.equal(rebuildResult.settingsSheet.visible, true);
+assert.equal(context.expandAssetDefinitions_(
+  context.readDefinitionModelFromSettings_(rebuildResult.settingsSheet),
+).length, 23);
+assert.equal(
+  rebuildSpreadsheet.getSheets().some((sheet) => sheet.getName().startsWith('一時_設定修復')),
+  false,
+);
+
+// 修復途中で失敗しても、退避を表示してユーザーが復旧元へ到達できる。
+const failedRepairSpreadsheet = new MockSpreadsheet();
+const failedRepairSettings = failedRepairSpreadsheet.addSheet(new MockSheet('設定', 190, 64));
+failedRepairSpreadsheet.addSheet(new MockSheet('作業中', 10, 5));
+context.buildSettingsPreview_(failedRepairSettings);
+let failedRepairHiddenObserved = false;
+context.updateSettingsLayout_ = (sheet) => {
+  failedRepairHiddenObserved = !sheet.visible;
+  throw new Error('検証用の修復失敗');
+};
+try {
+  assert.throws(
+    () => context.repairSettingsLayout_(
+      failedRepairSpreadsheet,
+      failedRepairSettings,
+      '修復',
+      new Date('2026-07-18T13:00:02Z'),
+    ),
+    /退避シート.*残しています/,
+  );
+} finally {
+  context.updateSettingsLayout_ = originalUpdateSettingsLayout;
+}
+const failedRepairBackup = failedRepairSpreadsheet.getSheets().find((sheet) => (
+  sheet.getName().startsWith('退避_設定_20260718_130002')
+));
+assert.ok(failedRepairBackup);
+assert.equal(failedRepairHiddenObserved, true);
+assert.equal(failedRepairBackup.visible, true);
+assert.equal(failedRepairSpreadsheet.activeSheet, failedRepairBackup);
+
+const layoutRepairReadback = {
+  recognizedSchema: {
+    updateSettingsLayoutCalls: repairUpdateCalls,
+    buildSettingsPreviewCalls: repairBuildCalls,
+    settingsHiddenDuringDraw: repairHiddenObserved,
+    fullDrawPasses: repairResult.fullDrawPasses,
+  },
+  unrecognizedSchema: {
+    updateSettingsLayoutCalls: rebuildUpdateCalls,
+    buildSettingsPreviewCalls: rebuildBuildCalls,
+    settingsHiddenDuringDraw: rebuildHiddenObserved,
+    fullDrawPasses: rebuildResult.fullDrawPasses,
+    temporarySheetRemovedAfterSuccess: true,
+  },
+  failureRecovery: {
+    settingsHiddenBeforeFailure: failedRepairHiddenObserved,
+    backupVisibleAndActiveAfterFailure: true,
+  },
+};
+
+function summarizeServiceMetrics(metrics) {
+  const calls = metrics.calls || {};
+  return {
+    totalCalls: metrics.totalCalls,
+    valueCalls: calls.value || 0,
+    validationSetRangeCalls: calls.validationSet || 0,
+    validationClearCalls: calls.validationClear || 0,
+    rangeListGetRangesCalls: calls.rangeListGetRanges || 0,
+    setBackgroundCalls: calls.setBackground || 0,
+    setBorderCalls: calls.setBorder || 0,
+    otherFormattingCalls: calls.formatOther || 0,
+    mergeOrBreakApartCalls: calls.merge || 0,
+    rowHeightCalls: calls.rowHeight || 0,
+    columnWidthCalls: calls.columnWidth || 0,
+    structuralRowColumnCalls: calls.structure || 0,
+    fullSheetClearCalls: calls.clearSheet || 0,
+    visibilityCalls: calls.visibility || 0,
+    sheetCopyCalls: calls.sheetCopy || 0,
+    spreadsheetReadCalls: calls.spreadsheetRead || 0,
+    spreadsheetNavigationCalls: calls.spreadsheetNavigation || 0,
+    sheetStructureCalls: calls.sheetStructure || 0,
+  };
+}
+
+assert.equal(
+  setupMetrics.calls.validationSet,
+  setupExpectedValidationCoordinates.length,
+);
+assert.equal(
+  repairServiceMetrics.calls.validationSet,
+  setupExpectedValidationCoordinates.length,
+);
+assert.equal(
+  rebuildServiceMetrics.calls.validationSet,
+  setupExpectedValidationCoordinates.length,
+);
+[
+  setupMetrics,
+  dataOnlyInitializationPerformance.metrics,
+  repairServiceMetrics,
+  rebuildServiceMetrics,
+].forEach((metrics) => {
+  assert.equal(metrics.calls.validation || 0, 0);
+});
+const apiCompatiblePerformance = {
+  evidenceKind: 'ローカルモック操作数（実Google Sheetsの秒数保証ではない）',
+  initialSetup: summarizeServiceMetrics(setupMetrics),
+  dataOnlyReset: summarizeServiceMetrics(dataOnlyInitializationPerformance.metrics),
+  recognizedLayoutRepair: summarizeServiceMetrics(repairServiceMetrics),
+  unrecognizedLayoutRebuild: summarizeServiceMetrics(rebuildServiceMetrics),
+  validationRuleApplication: {
+    initialSetupRangeSetCalls: setupMetrics.calls.validationSet || 0,
+    dataOnlyResetRangeSetCalls:
+      dataOnlyInitializationPerformance.metrics.calls.validationSet || 0,
+    recognizedLayoutRepairRangeSetCalls: repairServiceMetrics.calls.validationSet || 0,
+    unrecognizedLayoutRebuildRangeSetCalls: rebuildServiceMetrics.calls.validationSet || 0,
+    rangeListSetDataValidationCalls: 0,
+  },
+};
+
+const readOnlySnapshot = fullSnapshotSheet(settings);
+const sheetDiagnostics = context.runNamingDiagnostics_(
+  context.readDefinitionModelFromSettings_(settings),
+);
+assert.equal(sheetDiagnostics.ok, true);
+assert.equal(fullSnapshotSheet(settings), readOnlySnapshot);
+
+const forbiddenLabels = [
+  '未配置', '未設定', '画像未取得', 'Drive実名', 'サムネイル', '仮ファイル名',
+  '肩から上', '肩から下', '_案', '暫定', '試験', 'プレースホルダー',
+  '一覧の表示モード', '詳細', 'コンパクト',
+];
+function visibleCellText(sheet) {
+  return [...sheet.cells.entries()]
+    .filter(([key]) => !sheet.hiddenRows.has(Number(key.split(':')[0])))
+    .map(([, cell]) => String(cell.value || ''))
+    .join('\n');
+}
+const displayedText = `${visibleCellText(settings)}\n${visibleCellText(aiSheet)}`;
+forbiddenLabels.forEach((label) => assert.equal(displayedText.includes(label), false, `Forbidden label: ${label}`));
+assert.equal(settings.hiddenRows.has(5), false);
+assert.equal(settings.hiddenRows.has(6), false);
+assert.equal([...settings.hiddenRows].filter((row) => row >= 153 && row <= 180).length, 28);
+assert.equal(aiSheet.merges.some((merge) => merge.column <= aiSheet.frozenColumns && merge.column + merge.columns - 1 > aiSheet.frozenColumns), false);
+const abnormalEvidenceModel = cloneModel(model);
+abnormalEvidenceModel.bodyDefinitions.push({ ...abnormalEvidenceModel.bodyDefinitions[0] });
+abnormalEvidenceModel.bodyDefinitions[1].assetSetCode = 'BAD/SET';
+abnormalEvidenceModel.blinks[0].outputNumber = '';
+const abnormalDiagnostics = context.runNamingDiagnostics_(abnormalEvidenceModel);
+
+function createBulkDefinitionFixture(name) {
+  const fixtureSpreadsheet = new MockSpreadsheet();
+  const fixtureSettings = fixtureSpreadsheet.addSheet(new MockSheet(name, 190, 64));
+  const fixtureUnrelated = fixtureSpreadsheet.addSheet(new MockSheet(`${name}_無関係`, 20, 8));
+  fixtureUnrelated.getRange(2, 2).setValue('変更禁止');
+  context.buildSettingsPreview_(fixtureSettings);
+  return {
+    spreadsheet: fixtureSpreadsheet,
+    settings: fixtureSettings,
+    unrelated: fixtureUnrelated,
+  };
+}
+
+function canonicalFullSnapshot(sheet) {
+  const snapshot = JSON.parse(fullSnapshotSheet(sheet));
+  snapshot.merges.sort((left, right) => (
+    left.row - right.row
+    || left.column - right.column
+    || left.rows - right.rows
+    || left.columns - right.columns
+  ));
+  return JSON.stringify(snapshot);
+}
+
+const expressionSevenLines = [
+  'Smile1',
+  'Smile3',
+  'Smile4',
+  'Anger1',
+  'Anger２',
+  'Cry',
+  'Trouble1',
+];
+const bulkSevenFixture = createBulkDefinitionFixture('設定');
+const bulkSevenUnrelatedBefore = fullSnapshotSheet(bulkSevenFixture.unrelated);
+assert.equal(bulkSevenFixture.spreadsheet.getSheetByName('素材リスト_Ai'), null);
+beginServiceMetrics();
+const bulkExpressionSeven = context.addSettingsDefinitionsBulk_(
+  bulkSevenFixture.settings,
+  'expressions',
+  expressionSevenLines.join('\n'),
+  'Ai',
+);
+const bulkExpressionSevenMetrics = endServiceMetrics();
+assert.equal(bulkExpressionSeven.count, 7);
+assert.equal(bulkExpressionSeven.insertedPhysicalRows, 0);
+assert.equal(bulkExpressionSeven.insertionCalls, 0);
+assert.equal(bulkExpressionSeven.valueWriteCalls, 1);
+assert.equal(bulkSevenFixture.spreadsheet.getSheetByName('素材リスト_Ai'), null);
+assert.equal(fullSnapshotSheet(bulkSevenFixture.unrelated), bulkSevenUnrelatedBefore);
+let bulkSevenModel = context.readDefinitionModelFromSettings_(bulkSevenFixture.settings);
+const bulkSevenAiExpressions = bulkSevenModel.expressions.filter((definition) => (
+  definition.characterReference === 'Ai'
+  && expressionSevenLines
+    .map((value) => value.normalize('NFKC'))
+    .includes(definition.outputCode)
+));
+assert.equal(bulkSevenAiExpressions.length, 7);
+assert.equal(
+  JSON.stringify(bulkSevenAiExpressions.map((definition) => definition.outputCode)),
+  JSON.stringify(expressionSevenLines.map((value) => value.normalize('NFKC'))),
+);
+assert.equal(bulkSevenAiExpressions.every((definition) => definition.enabled === '✓'), true);
+assert.equal(bulkSevenAiExpressions.every((definition) => definition.characterReference === 'Ai'), true);
+assert.equal(bulkSevenAiExpressions.find((definition) => definition.outputCode === 'Anger2').referenceName, 'Anger2');
+const bulkSevenGenerated = context.generateCharacterAssetLists_(
+  bulkSevenFixture.spreadsheet,
+  bulkSevenFixture.settings,
+);
+assert.equal(bulkSevenGenerated.assets.length, 65);
+expressionSevenLines.map((value) => value.normalize('NFKC')).forEach((code) => {
+  assert.equal(
+    bulkSevenGenerated.assets.filter((asset) => asset.expression === code).length,
+    6,
+  );
+});
+expectedNames.forEach((name) => {
+  assert.equal(bulkSevenGenerated.assets.some((asset) => asset.finalName === name), true);
+});
+
+context.setSelectedSettingsCharacter_(bulkSevenFixture.settings, 'Rena');
+const aiExpressionsBeforeRenaBatch = bulkSevenModel.expressions
+  .filter((definition) => definition.characterReference === 'Ai')
+  .map((definition) => [definition.referenceName, definition.outputCode, definition.enabled]);
+const aiListBeforeRenaBatch = snapshotSheet(
+  bulkSevenFixture.spreadsheet.getSheetByName('素材リスト_Ai'),
+);
+const bulkExpressionRenaSeven = context.addSettingsDefinitionsBulk_(
+  bulkSevenFixture.settings,
+  'expressions',
+  expressionSevenLines.join('\n'),
+  'Rena',
+);
+assert.equal(bulkExpressionRenaSeven.count, 7);
+assert.equal(bulkExpressionRenaSeven.characterCode, 'Rena');
+assert.equal(
+  snapshotSheet(bulkSevenFixture.spreadsheet.getSheetByName('素材リスト_Ai')),
+  aiListBeforeRenaBatch,
+);
+bulkSevenModel = context.readDefinitionModelFromSettings_(bulkSevenFixture.settings);
+assert.equal(
+  JSON.stringify(
+    bulkSevenModel.expressions
+      .filter((definition) => definition.characterReference === 'Ai')
+      .map((definition) => [definition.referenceName, definition.outputCode, definition.enabled]),
+  ),
+  JSON.stringify(aiExpressionsBeforeRenaBatch),
+);
+assert.equal(
+  bulkSevenModel.expressions.filter((definition) => (
+    definition.characterReference === 'Rena'
+    && expressionSevenLines
+      .map((value) => value.normalize('NFKC'))
+      .includes(definition.outputCode)
+  )).length,
+  7,
+);
+
+const oneExpressionFixture = createBulkDefinitionFixture('設定');
+beginServiceMetrics();
+const bulkExpressionOne = context.addSettingsDefinitionsBulk_(
+  oneExpressionFixture.settings,
+  'expressions',
+  'BatchOne',
+  'Ai',
+);
+const bulkExpressionOneMetrics = endServiceMetrics();
+assert.equal(bulkExpressionOne.count, 1);
+assert.equal(bulkExpressionOne.valueWriteCalls, 1);
+assert.equal(bulkExpressionOneMetrics.calls.structure || 0, 0);
+
+const bulkTwentyFixture = createBulkDefinitionFixture('設定');
+const reservedExpressions = Array.from(
+  { length: 21 },
+  (_, index) => `予約${index + 1}\tReserved${index + 1}\tOFF`,
+).join('\n');
+const reserveResult = context.addSettingsDefinitionsBulk_(
+  bulkTwentyFixture.settings,
+  'expressions',
+  reservedExpressions,
+  'Ai',
+);
+assert.equal(reserveResult.count, 21);
+assert.equal(reserveResult.insertedPhysicalRows, 0);
+const twentyExpressionLines = Array.from(
+  { length: 20 },
+  (_, index) => `Bulk${String(index + 1).padStart(2, '0')}`,
+);
+beginServiceMetrics();
+const bulkExpressionTwenty = context.addSettingsDefinitionsBulk_(
+  bulkTwentyFixture.settings,
+  'expressions',
+  twentyExpressionLines.join('\n'),
+  'Ai',
+);
+const bulkExpressionTwentyMetrics = endServiceMetrics();
+assert.equal(bulkExpressionTwenty.count, 20);
+assert.equal(bulkExpressionTwenty.insertedLogicalRows, 20);
+assert.equal(bulkExpressionTwenty.insertedPhysicalRows, 40);
+assert.equal(bulkExpressionTwenty.insertionCalls, 1);
+assert.equal(bulkExpressionTwenty.valueWriteCalls, 1);
+assert.equal(bulkExpressionTwentyMetrics.calls.structure, 1);
+assert.equal(bulkExpressionTwentyMetrics.calls.value, 1);
+assert.equal(bulkExpressionTwentyMetrics.calls.copyFormat, 1);
+assert.equal(bulkExpressionTwentyMetrics.calls.rowHeight, 1);
+assert.equal(bulkExpressionTwentyMetrics.calls.setBackground || 0, 0);
+assert.equal(bulkExpressionTwentyMetrics.calls.setBorder || 0, 0);
+assert.equal(bulkExpressionTwentyMetrics.calls.clearSheet || 0, 0);
+
+const suppliedExpressionList = [
+  'Default',
+  'Smile1',
+  'Smile2',
+  'Smile3',
+  'Smile4',
+  'Anger1',
+  'Anger２',
+  'Sad',
+  'Cry',
+  'Trouble1',
+  'Trouble2',
+  'Surprise',
+  'Confusion',
+  'Dissatisfaction',
+  'Serious',
+  'Provocation',
+  'Shy',
+  'Wink',
+  'Smug',
+  'Stunned1',
+  'Stunned2',
+  'Panic1',
+  'Panic2',
+  'Tehepero',
+  'Acceptance',
+  'Gangimari',
+  'Erotic1',
+  'Erotic2',
+  'Erotic3',
+  'Erotic4',
+];
+const suppliedListFixture = createBulkDefinitionFixture('設定');
+context.setSelectedSettingsCharacter_(suppliedListFixture.settings, 'Rena');
+const suppliedListResult = context.addSettingsDefinitionsBulk_(
+  suppliedListFixture.settings,
+  'expressions',
+  suppliedExpressionList.join('\n'),
+  'Rena',
+);
+assert.equal(suppliedListResult.count, 30);
+assert.equal(suppliedListResult.insertionCalls, 1);
+const suppliedListDefinitions = context.readDefinitionModelFromSettings_(
+  suppliedListFixture.settings,
+).expressions.filter((definition) => definition.characterReference === 'Rena');
+assert.equal(suppliedListDefinitions.length, 30);
+assert.equal(
+  JSON.stringify(suppliedListDefinitions.map((definition) => definition.outputCode)),
+  JSON.stringify(suppliedExpressionList.map((value) => value.normalize('NFKC'))),
+);
+assert.equal(
+  suppliedListDefinitions.every((definition) => (
+    definition.referenceName === definition.outputCode
+    && definition.enabled === '✓'
+  )),
+  true,
+);
+
+const bulkSectionReadbacks = {};
+[
+  {
+    key: 'body',
+    text: '追加制服\tBONUS\t4\tなし\tなし\n追加制服濡れ\tBONUS\t4\tなし\tあり\tOFF',
+    expected: 2,
+  },
+  {
+    key: 'head',
+    text: '追加Head\tBONUS_HEAD\tなし\n追加Head濡れ\tBONUS_HEAD\tあり\tOFF',
+    expected: 2,
+  },
+  {
+    key: 'blinks',
+    text: '目明き3\t4\t細目\n目明き4\t5\t特殊\tOFF',
+    expected: 2,
+  },
+  {
+    key: 'characters',
+    text: 'Mika\tMika\nYui\tYui\tOFF',
+    expected: 2,
+  },
+].forEach((testCase) => {
+  const fixture = createBulkDefinitionFixture('設定');
+  const beforeUnrelated = fullSnapshotSheet(fixture.unrelated);
+  beginServiceMetrics();
+  const result = context.addSettingsDefinitionsBulk_(
+    fixture.settings,
+    testCase.key,
+    testCase.text,
+    testCase.key === 'body' || testCase.key === 'head' ? 'Ai' : '',
+  );
+  const metrics = endServiceMetrics();
+  assert.equal(result.count, testCase.expected);
+  assert.equal(result.valueWriteCalls, 1);
+  assert.equal(result.automaticListRegeneration, false);
+  assert.equal(metrics.calls.setBackground || 0, 0);
+  assert.equal(metrics.calls.setBorder || 0, 0);
+  assert.equal(metrics.calls.clearSheet || 0, 0);
+  assert.equal(fullSnapshotSheet(fixture.unrelated), beforeUnrelated);
+  const modelAfter = context.readDefinitionModelFromSettings_(fixture.settings);
+  const modelKey = {
+    body: 'bodyDefinitions',
+    head: 'headDefinitions',
+    blinks: 'blinks',
+    characters: 'characters',
+  }[testCase.key];
+  const meaningful = modelAfter[modelKey].filter(
+    context.settingsDefinitionSectionSpec_(testCase.key).meaningful,
+  );
+  bulkSectionReadbacks[testCase.key] = {
+    count: result.count,
+    insertedPhysicalRows: result.insertedPhysicalRows,
+    insertionCalls: result.insertionCalls,
+    valueWriteCalls: result.valueWriteCalls,
+    meaningfulRowsAfter: meaningful.length,
+    serviceCalls: metrics.totalCalls,
+  };
+});
+assert.equal(bulkSectionReadbacks.body.insertedPhysicalRows, 0);
+assert.equal(bulkSectionReadbacks.head.insertedPhysicalRows, 0);
+assert.equal(bulkSectionReadbacks.blinks.insertedPhysicalRows, 4);
+assert.equal(bulkSectionReadbacks.blinks.insertionCalls, 1);
+assert.equal(bulkSectionReadbacks.characters.insertedPhysicalRows, 4);
+assert.equal(bulkSectionReadbacks.characters.insertionCalls, 1);
+
+const invalidBatchFixture = createBulkDefinitionFixture('設定');
+const invalidBatchBefore = canonicalFullSnapshot(invalidBatchFixture.settings);
+assert.throws(
+  () => context.addSettingsDefinitionsBulk_(
+    invalidBatchFixture.settings,
+    'expressions',
+    'ValidOne\nInvalidOne\tInvalidOne\tMAYBE\nValidTwo',
+    'Ai',
+  ),
+  /2行目.*使用状態/s,
+);
+assert.equal(canonicalFullSnapshot(invalidBatchFixture.settings), invalidBatchBefore);
+
+const duplicateBatchBefore = canonicalFullSnapshot(invalidBatchFixture.settings);
+assert.throws(
+  () => context.addSettingsDefinitionsBulk_(
+    invalidBatchFixture.settings,
+    'expressions',
+    'Default',
+    'Ai',
+  ),
+  /既存定義と重複/,
+);
+assert.equal(canonicalFullSnapshot(invalidBatchFixture.settings), duplicateBatchBefore);
+
+context.setSelectedSettingsCharacter_(
+  invalidBatchFixture.settings,
+  'すべて',
+);
+const allTargetBefore = canonicalFullSnapshot(invalidBatchFixture.settings);
+assert.throws(
+  () => context.addSettingsDefinitionsBulk_(
+    invalidBatchFixture.settings,
+    'expressions',
+    'ShouldNotBeAdded',
+    '',
+  ),
+  (error) => error && error.code === 'EDIT_TARGET_REQUIRED',
+);
+assert.equal(canonicalFullSnapshot(invalidBatchFixture.settings), allTargetBefore);
+
+const rollbackFixture = createBulkDefinitionFixture('設定');
+const rollbackBefore = canonicalFullSnapshot(rollbackFixture.settings);
+const originalSetValuesForRollback = MockRange.prototype.setValues;
+let failBulkSetValuesOnce = true;
+MockRange.prototype.setValues = function failFirstBulkSetValues(values) {
+  if (failBulkSetValuesOnce) {
+    failBulkSetValuesOnce = false;
+    throw new Error('一括書込テスト失敗');
+  }
+  return originalSetValuesForRollback.call(this, values);
+};
+try {
+  assert.throws(
+    () => context.addSettingsDefinitionsBulk_(
+      rollbackFixture.settings,
+      'expressions',
+      Array.from({ length: 22 }, (_, index) => `Rollback${index + 1}`).join('\n'),
+      'Ai',
+    ),
+    /一括書込テスト失敗/,
+  );
+} finally {
+  MockRange.prototype.setValues = originalSetValuesForRollback;
+}
+assert.equal(canonicalFullSnapshot(rollbackFixture.settings), rollbackBefore);
+assert.equal(
+  context.readDefinitionModelFromSettings_(rollbackFixture.settings)
+    .expressions.filter(context.isMeaningfulExpressionDefinition_).length,
+  3,
+);
+
+const bulkPerformanceComparison = {
+  evidenceKind: 'ローカルAPI忠実モック操作数（実Google Sheetsの速度保証ではない）',
+  expression1: {
+    serviceCalls: bulkExpressionOneMetrics.totalCalls,
+    callsByType: bulkExpressionOneMetrics.calls,
+    valueWriteCalls: bulkExpressionOne.valueWriteCalls,
+    insertionCalls: bulkExpressionOne.insertionCalls,
+  },
+  expression7: {
+    serviceCalls: bulkExpressionSevenMetrics.totalCalls,
+    callsByType: bulkExpressionSevenMetrics.calls,
+    valueWriteCalls: bulkExpressionSeven.valueWriteCalls,
+    insertionCalls: bulkExpressionSeven.insertionCalls,
+  },
+  expression20NoVacancy: {
+    serviceCalls: bulkExpressionTwentyMetrics.totalCalls,
+    callsByType: bulkExpressionTwentyMetrics.calls,
+    valueWriteCalls: bulkExpressionTwenty.valueWriteCalls,
+    insertionCalls: bulkExpressionTwenty.insertionCalls,
+    insertedPhysicalRows: bulkExpressionTwenty.insertedPhysicalRows,
+  },
+  repeatedWholeLayoutDraws: 0,
+};
+assert.equal(bulkExpressionOneMetrics.calls.setBackground || 0, 0);
+assert.equal(bulkExpressionSevenMetrics.calls.setBackground || 0, 0);
+assert.equal(bulkExpressionTwentyMetrics.calls.setBackground || 0, 0);
+assert.equal(bulkExpressionOneMetrics.calls.structure || 0, 0);
+assert.equal(bulkExpressionSevenMetrics.calls.structure || 0, 0);
+assert.equal(bulkExpressionTwentyMetrics.calls.structure, 1);
+
+const separationHashes = {
+  baselineGas: {
+    path: baselineGasPath,
+    sha256AtWorkStart: BASELINE_SHA256_AT_START,
+    sha256AtVerification: baselineGasSha256AtVerification,
+    unchanged: baselineGasSha256AtVerification === BASELINE_SHA256_AT_START,
+  },
+  baselineHarness: {
+    path: baselineHarnessPath,
+    sha256AtWorkStart: BASELINE_HARNESS_SHA256_AT_START,
+    sha256AtVerification: baselineHarnessSha256AtVerification,
+    unchanged: baselineHarnessSha256AtVerification === BASELINE_HARNESS_SHA256_AT_START,
+  },
+  parentDirectAddCandidate: {
+    path: parentDirectAddPath,
+    sha256Expected: PARENT_DIRECT_ADD_SHA256,
+    sha256AtVerification: parentDirectAddSha256AtVerification,
+    unchanged: parentDirectAddSha256AtVerification === PARENT_DIRECT_ADD_SHA256,
+  },
+  candidateGas: {
+    path: path.resolve(gasPath),
+    sha256: sha256File(gasPath),
+  },
+  candidateHarness: {
+    path: path.resolve(__filename),
+    sha256: sha256File(__filename),
+  },
+};
+
+const verification = {
+  gasSyntax: 'OK (vm.Script)',
+  candidateStatus: '後継候補（実Google Sheets未確認・正本未統合）',
+  separationHashes,
+  officialSheetNames: { settings: '設定', characterExample: '素材リスト_Ai' },
+  migration: {
+    settingsRenamedWithoutRebuild: true,
+    settingsContentPreserved: true,
+    legacyCharacterSheetReused: true,
+    duplicateLegacyCharacterArchivedAs: legacyAiCollision.getName(),
+    namesBefore: namesBeforeMigration,
+    namesAfter: namesAfterMigration,
+  },
+  exactAiNames: `${expectedNames.length}/${expectedNames.length}`,
+  counts: { Ai: { body: 5, head: 18, total: 23 } },
+  expressionCounts: { Default: 6, Smile2: 6, Sad: 6 },
+  sadExactNames: '6/6',
+  wrongTokens: { Smile: 0, Underwear: 0 },
+  officialUnderWearCount: 5,
+  headDurabilityViolations: 0,
+  bodyDamageWetViolations: 0,
+  characterSeparation: { Ai: 23, RenaTemporary: 1, crossContamination: 0 },
+  menu: {
+    regular: ['初期セットアップ', 'キャラクター別一覧を再生成', 'キャラクター定義を複製', '簡易診断'],
+    definitionSubmenu: [
+      'Body定義をまとめて追加',
+      'Head定義をまとめて追加',
+      '表情定義をまとめて追加',
+      '目パチ定義をまとめて追加',
+      'キャラクターをまとめて追加',
+    ],
+    legacySingleAddItemsVisible: 0,
+    individualSubmenu: ['任意ファイル名を1件追加', 'ファイル名を除外', '設定を表示／非表示'],
+    recoverySubmenu: ['設定データを初期状態へ戻す', '設定レイアウトを修復'],
+    ambiguousRebuildItemRemoved: true,
+    legacyCompleteInitializationMenuRemoved: true,
+  },
+  bulkDefinitionAddition: {
+    status: '後継候補だけに実装・実Google Sheets未確認',
+    ui: {
+      singleGasHtmlServiceModal: true,
+      textareaTsvPaste: true,
+      expressionOneColumnPaste: true,
+      userInputRenderedWithTextContent: true,
+      separateHtmlFileRequired: false,
+      characterRequiredSections: ['Body', 'Head', '表情'],
+      globalSections: ['目パチ', 'キャラクター'],
+    },
+    expressionSeven: {
+      character: 'Ai',
+      inputLines: expressionSevenLines,
+      normalizedCodes: expressionSevenLines.map((value) => value.normalize('NFKC')),
+      count: bulkExpressionSeven.count,
+      reusedLogicalRows: bulkExpressionSeven.reusedLogicalRows,
+      insertedPhysicalRows: bulkExpressionSeven.insertedPhysicalRows,
+      insertionCalls: bulkExpressionSeven.insertionCalls,
+      valueWriteCalls: bulkExpressionSeven.valueWriteCalls,
+      generatedAfterManualRegeneration: bulkSevenGenerated.assets.length,
+      eachAddedExpressionExpandsToBlinkAssets: 6,
+      existingAiNamesPreserved: '23/23',
+    },
+    sameSevenForRena: {
+      count: bulkExpressionRenaSeven.count,
+      AiDefinitionsUnchanged: true,
+      AiListNotAutomaticallyRegenerated: true,
+      crossContamination: 0,
+    },
+    suppliedThirtyLineList: {
+      character: 'Rena',
+      count: suppliedListResult.count,
+      oneColumnAccepted: true,
+      fullWidthAngerNormalizedTo: 'Anger2',
+      referenceAndOutputCodeBothCompleted: true,
+      insertionCalls: suppliedListResult.insertionCalls,
+    },
+    expressionTwentyWithoutVacancy: {
+      count: bulkExpressionTwenty.count,
+      insertedLogicalRows: bulkExpressionTwenty.insertedLogicalRows,
+      insertedPhysicalRows: bulkExpressionTwenty.insertedPhysicalRows,
+      insertionCalls: bulkExpressionTwenty.insertionCalls,
+      valueWriteCalls: bulkExpressionTwenty.valueWriteCalls,
+      setBackgroundCalls: bulkExpressionTwentyMetrics.calls.setBackground || 0,
+      setBorderCalls: bulkExpressionTwentyMetrics.calls.setBorder || 0,
+      fullSheetClearCalls: bulkExpressionTwentyMetrics.calls.clearSheet || 0,
+    },
+    sections: bulkSectionReadbacks,
+    atomicity: {
+      invalidLineChanges: 0,
+      existingDuplicateChanges: 0,
+      allTargetChanges: 0,
+      writeFailureRolledBackValuesAndInsertedRows: true,
+      partialSuccessReturned: false,
+    },
+    performance: bulkPerformanceComparison,
+    automaticListRegeneration: false,
+    unrelatedSheetChanges: 0,
+  },
+  apiCompatibility: apiContractAudit,
+  initialSetup: {
+    startsFromDefaultBlankSheetWithoutManualSettings: true,
+    settingsCreated: setupSettings.getName(),
+    listCreated: setupAiList.getName(),
+    settingsHiddenDuringBuild: setupHiddenDuringBuild,
+    buildSettingsPreviewCalls: setupBuildCalls,
+    updateSettingsLayoutCalls: setupUpdateCalls,
+    fullDrawPasses: setupResult.fullDrawPasses,
+    selectedCharacter: setupSettings.cell(5, 13).value,
+    topBandValidationCells: dataValidationCoordinates(setupSettings, 5, 6, 1, 64),
+    totalValidationAnchorCount: setupExpectedValidationCoordinates.length,
+    validationRangeSetCalls: setupMetrics.calls.validationSet,
+    bodyCharacterValidationRows: setupLayouts.body.rowCount,
+    headCharacterValidationRows: setupLayouts.head.rowCount,
+    expressionCharacterValidationRows: setupLayouts.expressions.rowCount,
+    exceptionValidationRows: setupExceptionValidationRows,
+    counts: {
+      body: setupResult.bodyCount,
+      head: setupResult.headCount,
+      total: setupResult.totalCount,
+    },
+    exactAiNames: '23/23',
+    diagnostics: setupResult.diagnostics.ok ? '問題なし' : '問題あり',
+    exceptionSectionHidden: setupSettings.hiddenRows.has(setupLayouts.exceptions.titleRow),
+    rerunStopsWithoutMutation: setupRerunMutationCalls === 0,
+    legacySettingsStopsBeforeMutation: true,
+    dualSettingsConflictStopsBeforeMutation: true,
+    existingTargetListStopsBeforeMutation: true,
+    failedBuildQuarantinesOnlyNewSheets: true,
+    unrelatedSheetUntouched: true,
+    preexistingLegacyAndRenaListsUntouched: true,
+  },
+  settingsCharacterFilter: {
+    controlRows: '5-6',
+    formalLabelRange: 'A5:L6',
+    formalInputRange: 'M5:X6',
+    validationAnchor: 'M5',
+    initialValueAfterCompleteInitialization: 'Ai',
+    choices: ['Ai', 'Rena', 'Narumi', 'すべて'],
+    AiVisibleDefinitions: { body: 12, head: 10, expressions: 3 },
+    RenaVisibleDefinitions: { body: 12, head: 10, expressions: 3 },
+    NarumiVisibleDefinitions: { body: 0, head: 0, expressions: 0 },
+    allShowsEveryLogicalRow: true,
+    charactersAndBlinksAlwaysVisible: true,
+    definitionsAndEnabledStatesPreservedAcrossSwitches: true,
+    exactOutputCodeMatching: true,
+  },
+  hiddenRowsProcessing: {
+    selectedCharacter: 'Rena',
+    generated: { Ai: 23, Rena: 23 },
+    diagnosticsInspectedCharacters: 2,
+    duplicateCopyDetectedInHiddenRows: true,
+  },
+  characterColumnValidation: {
+    sections: ['Body', 'Head', '表情'],
+    choices: ['Ai', 'Rena', 'Narumi'],
+    allowInvalid: false,
+    dynamicRowsCovered: true,
+    outputCodeChangeRefreshesChoices: true,
+    removedSelectionFallsBackToAll: true,
+  },
+  characterDefinitionCopy: {
+    source: 'Ai',
+    target: 'Rena',
+    copied: { body: 12, head: 10, expressions: 3 },
+    emptyRowsExcluded: true,
+    enabledStatesPreserved: true,
+    sourceDefinitionsPreserved: true,
+    formattingPreserved: true,
+    dataValidationPreserved: true,
+    formulasPreserved: true,
+    automaticListRegeneration: false,
+    insertedPhysicalRows: cloneResult.insertedPhysicalRows,
+    legacyGlobalExpressionsAssignedToAi: '3/3',
+  },
+  dynamicSettingsSections: {
+    bodyLogicalRows: layoutsAfterClone.body.rowCount,
+    headLogicalRows: layoutsAfterClone.head.rowCount,
+    expressionLogicalRows: layoutsAfterClone.expressions.rowCount,
+    blinkLogicalRows: layoutsAfterClone.blinks.rowCount,
+    boundariesDetectedBySectionTitles: true,
+    blinkDefinitionsPreserved: true,
+  },
+  definitionRowAddition: {
+    supportedSections: ['キャラクター', 'Body', 'Head', '表情', '目パチ', '個別対応'],
+    blankRowsReusedBeforeInsertion: true,
+    insertedPhysicalRowsWhenFull: 2,
+    selectedCharacterAssignedAutomatically: 'Ai',
+    allSelectionSafelyRejected: true,
+    blankSelectionSafelyRejected: true,
+    invalidSelectionFocuses: '設定!M5',
+    strictCharacterValidationApplied: true,
+    newBodyFile: 'ADVBody_Ai_BONUS_4.png',
+    existingAiNamesPreserved: '23/23',
+    unrelatedSheetUntouched: true,
+    localUpdateCoverage,
+  },
+  editTargetWarning: {
+    rejectedValues: ['未選択', 'すべて', '未登録コード'],
+    rejectedSections: ['Body', 'Head', '表情'],
+    mutationCount: 0,
+    selectedCellAfterWarning: '設定!M5',
+    notificationMethods: ['Spreadsheet UI alert', 'toast'],
+    messageIncludesCurrentValueAndNextAction: true,
+  },
+  definitionAdditionPerformance: performanceComparison,
+  completeInitializationPerformance: initializationPerformanceComparison,
+  apiCompatibleOperationCounts: apiCompatiblePerformance,
+  individualHandling: {
+    implementedOperation: '除外',
+    matching: '最終ファイル名の完全一致',
+    target: excludedTarget,
+    before: 23,
+    after: excludedAssets.length,
+    excludedCount: exclusionDiagnostics.excludedCount,
+    similarNamePreserved: true,
+    disabledRuleRestoresCount: 23,
+    duplicateUnknownAndBlankSafelyRejected: true,
+    invalidRulesDetectedByDiagnostics: true,
+    settingsNormallyHiddenAndManuallyViewable: true,
+    unrelatedSheetUntouched: true,
+  },
+  directFileAddition: {
+    status: '次候補・ローカル検証済み・実Google Sheets未確認',
+    storage: {
+      section: 'F｜個別対応（通常は非表示）',
+      operation: directRule.operation,
+      finalName: directRule.target,
+      characterCode: directRule.replacement,
+      enabled: directRule.enabled,
+      row: directRule.row,
+      compatibilityMapping: 'replacement列は直接追加時だけ対象キャラクターコードとして使用',
+      legacyHeaderAcceptedWithoutRepair: true,
+    },
+    counts: {
+      before: directInitialGeneration.assets.length,
+      enabled: directGeneration24.assets.length,
+      disabled: directGeneration23AfterDisable.assets.length,
+      reenabled: context.expandAssetDefinitions_(
+        context.readDefinitionModelFromSettings_(directSettings),
+      ).length,
+      body: directGeneration24.bodyCount,
+      head: directGeneration24.headCount,
+      direct: directGeneration24.directCount,
+    },
+    list: {
+      rowsPerAsset: 1,
+      provenanceInTypeColumn: '個別追加',
+      undefinedColumns: '—',
+      finalNameExact: directFinalName,
+      finalNameFormula: '',
+      registrationDoesNotRegenerateList: true,
+    },
+    validation: {
+      blankRejected: true,
+      invalidCharacterRejected: true,
+      newlineRejected: true,
+      nonPngRejected: true,
+      surroundingWhitespaceRejected: true,
+      generatedExactDuplicateRejected: true,
+      enabledDirectExactDuplicateRejected: true,
+      similarNameAccepted: similarDirectName,
+      editTargetBlankAllUnknownRejectedBeforeMutation: true,
+      standardNameCharacterMismatchRejected: true,
+    },
+    characterIsolation: {
+      Ai: renaDirectGrouped.get('Ai').length,
+      Rena: renaDirectGrouped.get('Rena').length,
+      RenaNameInAi: false,
+    },
+    diagnostics: {
+      normalDirectAddition: directDiagnostics.ok ? '問題なし' : '問題あり',
+      readOnly: true,
+      exclusionContradictionDetected: true,
+      invalidDirectNameDetected: true,
+      unregisteredCharacterDetected: true,
+    },
+    localUpdate: {
+      noAutomaticListGenerationCall: true,
+      noPrepareBuildOrLayoutUpdateCall: true,
+      serviceCalls: directAddMetrics.totalCalls,
+      touchedCells: directAddMetrics.touchedCells,
+      setBackground: directAddMetrics.calls.setBackground || 0,
+      mergeOrBreakApart: directAddMetrics.calls.merge || 0,
+      setBorder: directAddMetrics.calls.setBorder || 0,
+      fullSheetClear: directAddMetrics.calls.clearSheet || 0,
+    },
+    unrelatedSheetUntouched: true,
+  },
+  zeroDefinitionCharacters: {
+    Rena: {
+      officialSheetCreated: true,
+      counts: { body: 0, head: 0, total: 0 },
+      guidanceDisplayedOnce: true,
+      diagnosticDetected: true,
+    },
+    Narumi: {
+      officialSheetCreated: true,
+      disabledSheetHiddenNotDeleted: true,
+    },
+  },
+  manualRenaEdit: {
+    outfitCode: 'RENA_TEST_COSTUME',
+    outfitAffectedFiles: 1,
+    expressionCode: 'RenaDefaultTest',
+    expressionAffectedFiles: 6,
+    generatedCounts: { body: 5, head: 18, total: 23 },
+    AiNamesStillExact: '23/23',
+    crossContamination: crossContamination.length,
+  },
+  copySafetyStops: {
+    duplicateTarget: true,
+    sameSourceAndTarget: true,
+    unknownCharacter: true,
+    blankInput: true,
+    writeFailureValuesAndInsertedRowsRolledBack: true,
+  },
+  dynamicCounts: { normal: 23, bodyDefinitionDisabled: 22, restored: 23 },
+  compactOnly: {
+    storedDetailSetting: { dataRows: 23, physicalRows: 39, columns: 8, mergedAssetRows: 0 },
+    storedCompactSetting: { dataRows: 23, physicalRows: 39, columns: 8, mergedAssetRows: 0 },
+    rowsPerAsset: 1,
+    legacyDetailMergesRemoved: true,
+    editTargetRowsReused: '5-6',
+    newSettingsModeUiCreated: false,
+    detailModeCodeRemoved: true,
+  },
+  settingsDataAndFormattingPreserved: true,
+  formulaReferences: "OK ('設定'参照)",
+  diagnostics: {
+    normal: '問題なし',
+    duplicateDetected: duplicateDiagnostics.duplicateCount,
+    blankDetected: blankDiagnostics.blankCount,
+    invalidFilenameDetected: true,
+    invalidSheetNameDetected: true,
+    readOnly: true,
+    zeroDefinitionCharacterDetected: true,
+    clonedCharactersNormalAfterManualEdit: cloneDiagnostics.ok,
+    characterMixingDetectedCount: cloneDiagnostics.mixedCount,
+    bodyZeroDetected: true,
+    headZeroDetected: true,
+    mixedSettingsDetected: mixedSettingsDiagnostics.mixedCount,
+    invalidEditTargetDetected: true,
+    unregisteredCharacterColumnDetected: true,
+    hiddenRowsIncluded: true,
+  },
+  layoutUpdate: {
+    inputValuesAndFormulasPreserved: true,
+    definitionCountsPreserved: true,
+    AiAndRenaListsUntouched: true,
+    unrelatedSheetUntouched: true,
+    formattingNormalized: true,
+    validationsNormalized: true,
+    selectedCharacterPreserved: 'Rena',
+  },
+  completeInitialization: {
+    exactConfirmationRequired: '初期化',
+    cancellationAndWrongTextChangeCount: 0,
+    backupFailurePreventsInitialization: true,
+    backupName: successfulInitialization.backupName,
+    backupNameCollisionNumbered: true,
+    backupHidden: !settingsBackup.visible,
+    backupContentFormulaFormatValidationAndDimensionsPreserved: true,
+    settingsResetToInitialAi23: true,
+    mode: successfulInitialization.mode,
+    clearedLogicalCells: successfulInitialization.clearedLogicalCells,
+    assignedLogicalCells: successfulInitialization.assignedLogicalCells,
+    currentSchemaValidatedBeforeMutation: true,
+    wholeLayoutFunctionsCalled: 0,
+    formattingCalls: {
+      setBackground: newInitializationCalls.setBackground || 0,
+      setBorder: newInitializationCalls.setBorder || 0,
+      otherFormatting: newInitializationCalls.formatOther || 0,
+    },
+    mergeOrBreakApartCalls: newInitializationCalls.merge || 0,
+    rowAndColumnDimensionCalls:
+      (newInitializationCalls.rowHeight || 0) + (newInitializationCalls.columnWidth || 0),
+    structureCalls: newInitializationCalls.structure || 0,
+    fullSheetClearCalls: newInitializationCalls.clearSheet || 0,
+    structureAndFormattingPreservedExactly: true,
+    editTargetLabelRestored: 'A5:L6',
+    editTargetInputRestored: 'M5:X6',
+    editTargetInitialValue: 'Ai',
+    editTargetChoices: ['Ai', 'Rena', 'Narumi', 'すべて'],
+    topBandValidationCells: ['M5'],
+    staleTopBandValidationsRemoved: true,
+    surplusLogicalSlotsClearedWithoutRowShrink: true,
+    characterListsAutomaticallyRegenerated: false,
+    unrelatedSheetUntouched: true,
+    invalidSchemaStopsBeforeMutationAndLeavesBackup: true,
+  },
+  layoutRepair: layoutRepairReadback,
+  legacyCommonList: {
+    renamedAfterSuccess: '旧_素材リスト',
+    collisionRenamedAs: '旧_素材リスト_2',
+    unchangedOnGenerationFailure: true,
+  },
+  settingsConflictSafeStop: true,
+  disabledOfficialCharacterSheetHiddenAndReused: true,
+  unrelatedSheetPreserved: true,
+  frozenColumns: aiSheet.frozenColumns,
+  hiddenExceptionRows: '153-180',
+  forbiddenLabelsDisplayed: [],
+  userVisiblePrototypeTerms: 0,
+  sourceSpreadsheetModified: false,
+  evidenceKind: 'ローカル診断用（実Google Sheetsの証跡ではない）',
+  sourceHygiene: { gas: gasHygiene, harness: harnessHygiene },
+  regressionChecklist: {
+    '01_旧コンパクト保存値から23行': true,
+    '02_旧詳細保存値から23行': true,
+    '03_詳細由来のデータ結合0': true,
+    '04_1素材1行': true,
+    '05_物理39行': true,
+    '06_Aiファイル名23件完全一致': true,
+    '07_Body5_Head18_合計23': true,
+    '08_Default_Smile2_Sad各6': true,
+    '09_UnderWear5件_Underwear0件': true,
+    '10_設定データ書式使用状態を保持': true,
+    '11_正式名移行を維持': true,
+    '12_簡易診断は問題なしかつread_only': true,
+    '13_無関係シートを保持': true,
+    '14_GAS構文検査合格': true,
+    '15_Rena使用中0件シート生成': true,
+    '16_AiからRenaへBody12_Head10_表情3を複製': true,
+    '17_複製だけでは一覧を更新しない': true,
+    '18_動的行追加後もB_C_D_E境界を認識': true,
+    '19_Rena衣装コード変更はRenaだけへ反映': true,
+    '20_Rena表情コード変更はRenaだけへ反映': true,
+    '21_Ai23件に回帰なし': true,
+    '22_キャラクター間混入0件': true,
+    '23_重複_同一_未登録_空欄を安全停止': true,
+    '24_Narumi0件シートの非表示再利用': true,
+    '25_Body0_Head0_設定混入を診断': true,
+    '26_保存失敗時に複製値と追加行を巻き戻す': true,
+    '27_動的行追加後の数式参照を再計算': true,
+    '28_旧共通表情をAi固有として23件維持': true,
+    '29_Ai_Rena_Narumi_すべての表示切替': true,
+    '30_切替前後で値_数式_入力規則_使用状態を保持': true,
+    '31_Rena表示中もAi23_Rena23を生成': true,
+    '32_非表示定義を診断_重複検査': true,
+    '33_動的行を含むキャラクター列プルダウン': true,
+    '34_Aコード変更で候補更新_無効選択はすべて': true,
+    '35_レイアウト更新でA_F値と一覧を保持': true,
+    '36_誤確認文字列は変更0': true,
+    '37_退避失敗時は初期化0': true,
+    '38_退避成功後だけ設定を初期化': true,
+    '39_退避名衝突を連番化して非表示': true,
+    '40_初期化途中失敗で退避を保持': true,
+    '41_Body_Head_表情_目パチ_キャラクター行を追加': true,
+    '42_空き枠を優先して不足時だけ2行拡張': true,
+    '43_選択キャラクターを追加行へ自動設定': true,
+    '44_すべて選択中のキャラクター別追加を安全停止': true,
+    '45_追加後もAi既存23件を完全維持': true,
+    '46_追加Body1件だけを24件目として生成': true,
+    '47_最終ファイル名完全一致で1件除外': true,
+    '48_似た別名は除外せず保持': true,
+    '49_除外無効化で23件へ復元': true,
+    '50_除外異常と未一致を診断': true,
+    '51_A_F全追加経路で空き枠外を変更しない': true,
+    '52_A_F全追加経路で満杯時は2物理行だけ挿入': true,
+    '53_満杯時も後続内容と書式を再生成しない': true,
+    '54_通常追加から設定全体更新を呼ばない': true,
+    '55_追加メニューのflushは末尾1回': true,
+    '56_個別除外の入力規則も対象1行だけ更新': true,
+    '57_未選択とすべてで設定M5へ誘導': true,
+    '58_局所更新後もAi23件_Rena定義_無関係シートを保持': true,
+    '59_完全初期化後に編集対象ラベルをA5_L6へ復元': true,
+    '60_完全初期化後に選択欄をM5_X6へ復元': true,
+    '61_完全初期化後の編集対象初期値はAi': true,
+    '62_上部5_6行の入力規則はM5だけ': true,
+    '63_上部の不要入力規則を除去し値と数式は保持': true,
+    '64_未選択_すべて_未登録でalertとtoastを表示': true,
+    '65_警告後に設定M5を選択し変更0件': true,
+    '66_初期化回帰修正後も通常追加の局所性能を維持': true,
+    '67_通常初期化からprepare_build_updateを除去': true,
+    '68_通常初期化の背景_罫線_フォント操作0': true,
+    '69_通常初期化の結合_解除操作0': true,
+    '70_通常初期化の行高_列幅_行列構造操作0': true,
+    '71_通常初期化前後の書式_結合_行列寸法が完全一致': true,
+    '72_正式スキーマ不成立時はデータ変更0で退避保持': true,
+    '73_レイアウト修復中は設定を非表示': true,
+    '74_認識済みスキーマの修復は全体描画1回': true,
+    '75_未認識スキーマの再構築も全体描画1回': true,
+    '76_buildSettingsPreviewからupdateSettingsLayout呼出しを除去': true,
+    '77_修復途中失敗時は退避を表示して前面化': true,
+    '78_RangeList_setDataValidation正本0件': true,
+    '79_RangeList_setDataValidationモック実装0件': true,
+    '80_RangeList誤用の負例はTypeError': true,
+    '81_空状態から手動設定なしで初期セットアップ': true,
+    '82_初期セットアップ中は設定を非表示': true,
+    '83_初期セットアップは全体描画1回': true,
+    '84_初期セットアップ後の編集対象はAi': true,
+    '85_初期セットアップ後の上部入力規則はM5だけ': true,
+    '86_Body_Head_表情のキャラクター入力規則が有効': true,
+    '87_入力規則は論理アンカーだけ': true,
+    '88_初期セットアップ後Ai正式名23件完全一致': true,
+    '89_初期セットアップ内部診断は問題なし': true,
+    '90_初期セットアップ再実行は操作0で停止': true,
+    '91_旧設定と既存Ai一覧の衝突は変更前停止': true,
+    '92_初期セットアップ失敗時は新規シートだけ隔離': true,
+    '93_generate初期化修復定義追加で非対応APIなし': true,
+    '94_API修正後も通常初期化の書式操作0': true,
+    '95_初期セットアップは既存Rena一覧と旧共通一覧を不変保持': true,
+    '96_設定と設定_案の併存は正本判断を求め変更前停止': true,
+    '97_基線GASは作業開始SHA256から不変': separationHashes.baselineGas.unchanged,
+    '98_基線ハーネスは作業開始SHA256から不変': separationHashes.baselineHarness.unchanged,
+    '99_直接追加前Ai23件': directInitialGeneration.assets.length === 23,
+    '100_直接追加有効化後Ai24件': directGeneration24.assets.length === 24,
+    '101_直接追加無効化後Ai23件': directGeneration23AfterDisable.assets.length === 23,
+    '102_直接追加再有効化でAi24件': context.expandAssetDefinitions_(
+      context.readDefinitionModelFromSettings_(directSettings),
+    ).length === 24,
+    '103_直接追加行は1素材1行で入力名完全一致': true,
+    '104_直接追加行に生成数式なし': true,
+    '105_登録直後は一覧を自動再生成しない': true,
+    '106_生成名完全一致と使用中直接追加重複を拒否': true,
+    '107_類似名は2件とも保持': similarDirectNames.length === 25,
+    '108_Rena直接追加はAiへ混入0': true,
+    '109_直接追加と除外の矛盾を診断': true,
+    '110_直接追加診断はread_only': true,
+    '111_直接追加の空欄_禁止文字_非PNGを拒否': true,
+    '112_直接追加登録は局所更新で全体描画0': true,
+    '113_旧F見出しを正式スキーマとして受理': true,
+    '114_直接追加の処理入力規則は実API互換Range経路': true,
+    '115_開発版は次候補で実機確認済みと表記しない': true,
+    '116_旧1件追加を通常メニューから除去': true,
+    '117_HtmlService内蔵モーダルで別HTML不要': true,
+    '118_表情1列リスト貼付とTSV貼付を両対応': true,
+    '119_Ai表情7件の完成定義を一括登録': bulkExpressionSeven.count === 7,
+    '120_Rena同一7件はAiへ混入0': true,
+    '121_空き枠内7件は行挿入0回': bulkExpressionSeven.insertionCalls === 0,
+    '122_満杯後20件は40物理行を1回挿入': (
+      bulkExpressionTwenty.insertedPhysicalRows === 40
+      && bulkExpressionTwenty.insertionCalls === 1
+    ),
+    '123_不正1行を含むバッチは変更0': true,
+    '124_既存使用中定義との重複は変更0': true,
+    '125_すべて選択時は変更0で編集対象要求': true,
+    '126_Body_Head_目パチ_キャラクター一括追加': true,
+    '127_一括追加後も一覧は自動再生成しない': true,
+    '128_表情7件は手動再生成後それぞれ目パチ6件へ展開': true,
+    '129_提供30件リストを1列貼付で登録': suppliedListResult.count === 30,
+    '130_Anger全角2をAnger2へ正規化': true,
+    '131_保存途中失敗は値と挿入行を巻き戻す': true,
+    '132_1件_7件_20件とも値書込は1ブロック': (
+      bulkExpressionOne.valueWriteCalls === 1
+      && bulkExpressionSeven.valueWriteCalls === 1
+      && bulkExpressionTwenty.valueWriteCalls === 1
+    ),
+    '133_一括追加から背景_罫線_全体clear呼出し0': true,
+    '134_直接追加23_24_23回帰を維持': true,
+    '135_親直接追加候補SHA256は不変': (
+      parentDirectAddSha256AtVerification === PARENT_DIRECT_ADD_SHA256
+    ),
+  },
+};
+
+const migrationEvidence = {
+  before: namesBeforeMigration,
+  after: namesAfterMigration,
+  operations: migration.migrations,
+  hiddenAfter: hiddenAfterMigration,
+  note: 'ローカルモック上の移行結果。実Google Sheetsでの確認結果ではない。',
+};
+
+const localUpdateDescription = `# 定義行追加の局所更新範囲
+
+この説明はコード監査とローカルモック比較に基づく。実Google Sheetsの通信時間や実行秒数を保証するものではない。
+
+| 対象 | 空き枠がある場合 | 満杯の場合 | 全体更新 |
+|---|---|---|---|
+| A キャラクター | 既存2行をそのまま選択 | 2行×30列へテンプレート書式・入力規則・結合・行高をコピー | なし |
+| B Body | キャラクター、下着、Wetの必要アンカーと入力規則だけ更新 | 2行×59列を局所準備 | なし |
+| C Head | キャラクター、Wetの必要アンカーと入力規則だけ更新 | 2行×56列を局所準備 | なし |
+| D 表情 | キャラクターと入力規則だけ更新 | 2行×50列を局所準備 | なし |
+| E 目パチ | 既存2行をそのまま選択 | 2行×44列を局所準備 | なし |
+| F 個別対応 | 対象1行の値と処理プルダウンだけ更新 | 末尾2行×60列を局所準備 | なし |
+
+空き枠再利用では行追加、結合解除、背景再描画、列幅・行高変更を行わない。満杯時は新規2行だけを準備し、後続行はGoogle Sheetsの行挿入による位置移動に任せる。
+
+## ローカル比較の要点
+
+- 空き枠再利用: 全体再描画 ${performanceComparison.blankSlotReuse.beforeFullRedraw.serviceCalls} 呼び出し相当 → 局所更新 ${performanceComparison.blankSlotReuse.afterLocalizedUpdate.serviceCalls} 呼び出し相当
+- 満杯時2行挿入: 全体再描画 ${performanceComparison.twoPhysicalRowInsertion.beforeFullRedraw.serviceCalls} 呼び出し相当 → 局所更新 ${performanceComparison.twoPhysicalRowInsertion.afterLocalizedUpdate.serviceCalls} 呼び出し相当
+- 通常追加から設定全体レイアウト更新を呼ぶ回数: 0
+- 純粋な追加関数内の flush: 0、メニュー操作末尾の flush: 1
+- A～Fすべてで、対象2行以外の値・数式・書式・結合・入力規則・行高・列幅・非表示状態が不変であることを比較済み
+`;
+
+const initializationCallPaths = `# 完全初期化の新旧呼び出し経路
+
+## 修正前
+
+\`initializeSettingsCompletely_\` → \`createSettingsBackup_\` → \`preparePreviewSheet_\` → \`buildSettingsPreview_\` → （build内部）\`updateSettingsLayout_\`
+
+- \`preparePreviewSheet_\`が全シートの結合解除・入力規則消去・clear・行列調整を実行する。
+- \`initializeSettingsCompletely_\`は\`preparePreviewSheet_\`と\`buildSettingsPreview_\`を呼び、\`buildSettingsPreview_\`が正式UIを全描画した末尾から\`updateSettingsLayout_\`を呼んで同じ領域を再整形していた。
+- ローカル再現では、完全初期化1回につきApps Script／Sheets操作相当が${legacyInitializationPerformance.metrics.totalCalls}回。定義行追加の14／40相当はこの比較へ使用していない。
+
+## 修正後：通常のデータ初期化
+
+\`initializeSettingsCompletely_\`（互換委譲）→ \`resetSettingsDataToInitial_\` → \`createSettingsBackup_\` → \`validateSettingsSchemaForDataReset_\` → \`resetSettingsLogicalData_\`
+
+- A～F、編集対象欄、主要列を読み取り検査し、認識できなければ退避だけ残して変更前に停止する。
+- 認識できた場合は入力用論理セルをRangeList中心で消去し、\`initialDefinitionModel_\`の値と必要な入力規則だけを書き戻す。
+- \`preparePreviewSheet_\`、\`buildSettingsPreview_\`、\`updateSettingsLayout_\`、\`setGridBase_\`、\`styleSettingsSection_\`、\`drawSettingsTable_\`、\`mergeAndStyle_\`は通常初期化から0回。
+
+## 修正後：構造修復
+
+\`repairSettingsLayout_\` → 退避 → 別の表示シートへ移動 → 設定を非表示 → 次のどちらか1経路 → 設定を再表示・前面化
+
+- 正式スキーマを認識できる場合: \`updateSettingsLayout_\`を1回。
+- 認識できない場合: \`preparePreviewSheet_\` → \`buildSettingsPreview_\`を1回。\`buildSettingsPreview_\`から\`updateSettingsLayout_\`は呼ばない。
+- 表示可能な別シートがない場合だけ一時作業シートを作り、成功後に削除する。失敗時は退避シートを表示して到達可能にする。
+`;
+
+const dataResetInvarianceReadback = `# データ初期化で不変だった範囲
+
+ローカルモックで通常の「設定データを初期状態へ戻す」の直前・直後を全セル読み戻し比較した。
+
+| 比較対象 | 結果 |
+|---|---|
+| 背景色・罫線・フォント・配置・折返し | 完全一致 |
+| 結合範囲 | 完全一致 |
+| 行高・列幅 | 完全一致 |
+| 行数・列数・固定行列 | 完全一致 |
+| 非表示行 | 完全一致 |
+| 入力用論理セル | ${successfulInitialization.clearedLogicalCells}アンカーを消去し、初期値${successfulInitialization.assignedLogicalCells}アンカーを一括代入 |
+| 5～6行目の入力規則 | M5だけ。候補はAi、Rena、Narumi、すべて |
+| キャラクター別一覧・無関係シート | 変更なし |
+
+書式操作、結合操作、行列寸法操作、全シートclearはいずれも0回。余剰の入力枠は削除せず、値を空欄・未使用へ戻した。
+`;
+
+const layoutRepairDescription = `# レイアウト修復の一回描画readback
+
+| 修復開始時の状態 | 全体描画経路 | 描画中の設定表示 | 描画回数 | 結果 |
+|---|---|---|---:|---|
+| A～Fを認識可能 | updateSettingsLayout_ | 非表示 | ${repairResult.fullDrawPasses} | 既存データを保持して整形 |
+| A～Fを認識不能 | preparePreviewSheet_ → buildSettingsPreview_ | 非表示 | ${rebuildResult.fullDrawPasses} | 正式スキーマを再構築 |
+
+両経路とも退避を先に作成した。認識不能かつ別の表示シートがないケースでは一時作業シートを使用し、成功後に削除した。\`buildSettingsPreview_\`内部から\`updateSettingsLayout_\`を呼ぶ二重描画は0回。修復途中の例外も注入し、設定が非表示の状態で停止した後に退避シートが表示・前面化されることを確認した。
+`;
+
+const apiCompatibilityReadback = `# Range／RangeList API互換性監査
+
+実Google Sheetsの \`rangeList.setDataValidation is not a function\` を正本として調査した。
+
+## 修正した誤用
+
+| 呼び出し元 | 修正前 | 修正後 |
+|---|---|---|
+| applyCharacterColumnValidations_ | RangeList.setDataValidation(rule) | RangeList.getRanges()でRange[]を取得し、各Range.setDataValidation(rule) |
+| applyExceptionValidations_ | RangeList.setDataValidation(rule) | 同上 |
+
+M5と通常の定義行追加は修正前から単一Rangeへ \`Range.setDataValidation(rule)\` を使用しており、そのまま維持した。
+
+## 静的readback
+
+- 正本のRangeList別名: ${apiContractAudit.rangeListAliases.join('、')}
+- 正本で使うRangeListメソッド: ${apiContractAudit.sourceRangeListMethods.join('、')}
+- モックが提供するRangeListメソッド: ${apiContractAudit.mockRangeListMethods.join('、')}
+- 正本のRangeList.setDataValidation呼び出し: ${apiContractAudit.rangeListSetDataValidationSourceCalls}件
+- モックのRangeList.setDataValidation実装: ${apiContractAudit.rangeListSetDataValidationMockImplementations}件
+- Rangeモックの公開メソッド: ${apiContractAudit.mockRangeMethods.join('、')}
+- 非対応メソッド: ${apiContractAudit.unsupportedMethods.length}件
+
+負例ではRangeList.setDataValidationがundefinedであり、呼ぶと実機と同じTypeErrorになる。以前のモックはこの非実在メソッドを独自実装していたため、本番コードのAPI誤用を吸収して偽陽性になっていた。
+
+公式確認先:
+- https://developers.google.com/apps-script/reference/spreadsheet/range
+- https://developers.google.com/apps-script/reference/spreadsheet/range-list
+`;
+
+const initialSetupReadback = `# 空状態からAi 23件までの初期セットアップreadback
+
+| 段階 | シート | 状態 |
+|---|---|---|
+| 実行前 | シート1 | 既存の空シートとして保持 |
+| 構築中 | 設定 | 非表示。buildSettingsPreview_を1回だけ実行 |
+| 診断後 | 設定 | 編集対象Ai、A～Fと入力規則を完成 |
+| 生成後 | 素材リスト_Ai | Body 5件／Head 18件／合計23件 |
+
+- 手動で「設定」を作らずに完了。
+- buildSettingsPreview_: ${setupBuildCalls}回。
+- updateSettingsLayout_: ${setupUpdateCalls}回。
+- 上部5～6行の入力規則: M5だけ。
+- 入力規則アンカー: 合計${setupExpectedValidationCoordinates.length}件。
+  - M5: 1件
+  - Bodyキャラクター: ${setupLayouts.body.rowCount}件
+  - Headキャラクター: ${setupLayouts.head.rowCount}件
+  - 表情キャラクター: ${setupLayouts.expressions.rowCount}件
+  - F個別対応: ${setupExceptionValidationRows}件
+- Range.setDataValidation実呼び出し: ${setupMetrics.calls.validationSet}回。
+- Ai正式ファイル名: 23/23一致。
+- 内部診断: 問題なし。
+- 再実行: 読み取り${setupRerunMetrics.totalCalls}回、変更操作${setupRerunMutationCalls}回で停止。
+- 設定_案または既存素材リスト_Aiがある場合も変更前停止。
+- 既存の制作メモ、素材リスト_Rena、素材リスト_案は名前・値・書式・表示状態を不変保持。
+- 構築失敗を注入した場合、実行前シートを保持し、新規設定だけを失敗名で非表示隔離。
+`;
+
+const apiPerformanceReadback = `# API修正後の操作数
+
+ローカルモックのApps Script／Sheets操作相当数。実Google Sheetsの所要秒数を保証しない。
+
+| 操作 | 全呼び出し | Range規則設定 | 規則消去 | 背景 | 罫線 | 結合 | 行高 | 列幅 | 行列構造 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 初期セットアップ | ${apiCompatiblePerformance.initialSetup.totalCalls} | ${apiCompatiblePerformance.initialSetup.validationSetRangeCalls} | ${apiCompatiblePerformance.initialSetup.validationClearCalls} | ${apiCompatiblePerformance.initialSetup.setBackgroundCalls} | ${apiCompatiblePerformance.initialSetup.setBorderCalls} | ${apiCompatiblePerformance.initialSetup.mergeOrBreakApartCalls} | ${apiCompatiblePerformance.initialSetup.rowHeightCalls} | ${apiCompatiblePerformance.initialSetup.columnWidthCalls} | ${apiCompatiblePerformance.initialSetup.structuralRowColumnCalls} |
+| データ初期化 | ${apiCompatiblePerformance.dataOnlyReset.totalCalls} | ${apiCompatiblePerformance.dataOnlyReset.validationSetRangeCalls} | ${apiCompatiblePerformance.dataOnlyReset.validationClearCalls} | ${apiCompatiblePerformance.dataOnlyReset.setBackgroundCalls} | ${apiCompatiblePerformance.dataOnlyReset.setBorderCalls} | ${apiCompatiblePerformance.dataOnlyReset.mergeOrBreakApartCalls} | ${apiCompatiblePerformance.dataOnlyReset.rowHeightCalls} | ${apiCompatiblePerformance.dataOnlyReset.columnWidthCalls} | ${apiCompatiblePerformance.dataOnlyReset.structuralRowColumnCalls} |
+| 認識済みレイアウト修復 | ${apiCompatiblePerformance.recognizedLayoutRepair.totalCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.validationSetRangeCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.validationClearCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.setBackgroundCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.setBorderCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.mergeOrBreakApartCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.rowHeightCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.columnWidthCalls} | ${apiCompatiblePerformance.recognizedLayoutRepair.structuralRowColumnCalls} |
+| 未認識レイアウト再構築 | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.totalCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.validationSetRangeCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.validationClearCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.setBackgroundCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.setBorderCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.mergeOrBreakApartCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.rowHeightCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.columnWidthCalls} | ${apiCompatiblePerformance.unrecognizedLayoutRebuild.structuralRowColumnCalls} |
+
+データ初期化の背景、罫線、結合、行高、列幅、行列構造、全シートclearは引き続き0回。以前の841回は流用せず、API修正後の実測値を再計算した。
+データ初期化の比較元はAiからRenaへ定義複製済みの既存設定であるため、キャラクター入力欄が初期セットアップ直後より多く、Range規則設定は${apiCompatiblePerformance.dataOnlyReset.validationSetRangeCalls}回。空状態からの正式初期値は${apiCompatiblePerformance.initialSetup.validationSetRangeCalls}回。
+`;
+
+const validationReadback = `# 入力規則の適用範囲
+
+ローカルモックで初期セットアップ、データ初期化、レイアウト修復後を読み戻した結果。
+
+| 用途 | 表示範囲 | 入力規則のアンカー | 候補 |
+|---|---|---|---|
+| 編集対象ラベル | A5:L6 | なし | なし |
+| 編集対象選択欄 | M5:X6 | M5だけ | Ai、Rena、Narumi、すべて |
+| Bodyキャラクター | Bセクション各論理行のP列アンカー | 各定義の左上セルだけ | 登録済みキャラクターコード |
+| Headキャラクター | Cセクション各論理行のS列アンカー | 各定義の左上セルだけ | 登録済みキャラクターコード |
+| 表情キャラクター | Dセクション各論理行のAM列アンカー | 各定義の左上セルだけ | 登録済みキャラクターコード |
+| 個別対応の処理 | Fセクション各論理行のA列アンカー | 各定義の左上セルだけ | 除外、直接追加 |
+
+- 正式初期状態では入力規則アンカーは${setupExpectedValidationCoordinates.length}件。Range.setDataValidationも${setupMetrics.calls.validationSet}回。
+- 予約済み上部領域は5～6行目。データ初期化時はこの2行の入力規則だけを一度除去し、M5へ正式な規則を1件だけ再設定する。
+- A5:L6とM5:X6以外の既存値・数式は消去しない。
+- データ初期化時は各入力用論理アンカーの旧規則を消去し、キャラクター列、使用欄、Wet、下着、個別対応など必要な規則だけを再設定する。書式と結合は触らない。
+- 初期値は使用中キャラクターの先頭。現在の初期モデルではAi。
+- ローカル読み戻しでは5～6行目の入力規則座標は5:13（M5）だけ。
+`;
+
+const acceptanceSteps = `# 実Google Sheets受入確認
+
+このGASは後継候補であり、実行用正本へ上書きせず、検証用Google Sheetsのコピー1冊だけで確認する。
+
+1. 候補GASを貼り付け、空台帳なら「初期セットアップ」、既存台帳ならそのまま読み込む。
+2. 設定上部をAiにし、「素材管理 → 定義を追加 → 表情定義をまとめて追加」で次の3行を1列のまま貼る：\`Smile1\`、\`Anger２\`、\`Cry\`。
+3. 成功表示が3件、設定にはSmile1／Anger2／CryとAi／✓が入り、素材リスト_Aiが登録直後には変わらないことを確認する。
+4. 「キャラクター別一覧を再生成」を1回実行し、3表情が通常／Wet×目パチ1～3の各6件、合計18件へ展開されることを確認する。
+5. 「個別対応 → 任意ファイル名を1件追加」で\`ADVBonus_Ai_OnlyOne.png\`を登録し、再生成で1件増えること、Fの使用を外して再生成すると元へ戻ることを確認する。
+6. 「簡易診断」を実行し、重複・混入・RangeList TypeError・実行時エラーがないことを確認する。
+
+この一連が通れば、一括定義、目パチ展開、直接追加、無効化復元、診断の統合受入を一度で完了できる。ローカル操作数は実機速度の保証には使わない。
+`;
+
+const nextWorkPrompt = `# 次作業Prompt：定義展開外の最終ファイル名を直接追加する
+
+実Google Sheetsで、空状態からの初期セットアップ、Range／RangeList API互換版、データだけを戻す初期化、非表示で一回描画するレイアウト修復、定義行追加の局所更新がすべて受入済みであることを前提に、既存定義から展開できない単発素材を、キャラクター別素材リストへ安全に1件追加できるようにしてください。これらの実機受入が終わるまでは着手しないでください。
+
+## 目的
+
+- Body／Head／表情／目パチの定義を増やす必要がない単発素材を、最終ファイル名の完全指定で追加する。
+- 現在のF「個別対応」と局所行追加基盤を利用し、別シートや全件一覧を増やさない。
+- 通常の定義展開、既存の完全一致除外、Ai 23件、Rena／Narumiの定義を維持する。
+
+## UI
+
+- 素材管理 → 個別対応へ「ファイル名を直接追加」を1項目だけ追加する。
+- ダイアログで拡張子を含む最終ファイル名を入力する。
+- 追加先キャラクターは、設定上部の「編集対象キャラクター」を使用する。空欄または「すべて」なら、現在値を示して安全停止し、設定!M5へ移動する。
+- 正常追加後はFの該当行を表示・選択し、「一覧の再生成後に反映」と短く案内する。
+
+## 保存モデル
+
+- Fの処理へ「直接追加」を追加し、入力規則は「除外」「直接追加」とする。
+- 対象ファイル名へ指定名を完全一致で保存する。
+- 追加先キャラクターコードをF行へ明示的に保持する。既存の備考値を失わない方法を採ること。必要ならFの現在の備考20列を「キャラクター10列＋備考10列」に分割するが、既存値の退避・移行を先に設計し、曖昧な自動上書きはしない。
+- 使用状態は追加時に有効とする。
+- 既存の除外行はキャラクター欄が空でも従来どおり動作する。
+
+## 生成規則
+
+1. 通常定義をキャラクター別に展開する。
+2. 使用中の「直接追加」を対応キャラクターへ加える。
+3. 最後に使用中の「除外」を最終ファイル名完全一致で適用する。
+
+- 直接追加名を再分解してBody／Head定義へ変換しない。
+- 素材リストでは1素材＝1行を維持し、最終ファイル名を入力値どおり表示する。
+- 種別はファイル名先頭のADVBody_／ADVHead_から判定する。どちらでもない場合の許可可否を仕様として明示し、推測で割り当てない。
+- 衣装・Headセット、耐久、表情、メパチ、下着、濡れを安全に解析できない場合は「—」とし、命名を推測しない。
+- 同一キャラクター内で通常生成名または別の直接追加名と重複する場合は追加前に安全停止する。
+- 除外は通常生成名と直接追加名の双方へ適用できる。
+
+## 入力検査と診断
+
+- 空欄、改行、ファイル名禁止文字、.png以外、未登録キャラクター、空欄キャラクター、「すべて」、重複を拒否する。
+- キャラクターコードをファイル名から推測して保存しない。編集対象の明示選択を正本とする。
+- 簡易診断へ、直接追加の件数、キャラクター未指定、重複、無効名、除外との関係を追加する。
+- 診断はread-onlyを維持する。
+
+## 性能と更新範囲
+
+- 既存の局所追加基盤を使用し、空きF枠なら対象行だけ、満杯なら末尾2物理行だけを更新する。
+- 設定全体のレイアウト更新、F全行の入力規則再設定、セル単位の広範囲書式設定を呼ばない。
+- flushはメニュー処理末尾の1回だけとする。
+
+## 回帰条件
+
+- 直接追加0件ならAi正式23件が23/23完全一致する。
+- Body 5件／Head 18件、Default／Smile2／Sad各6件、UnderWear 5件を維持する。
+- Rena／Narumiの既存定義とキャラクター分離を維持する。
+- 既存の完全一致除外、定義行追加、複製、正式名移行、完全初期化、簡易診断を壊さない。
+- 初期セットアップとRange／RangeList API契約を壊さず、RangeList.setDataValidationを再導入しない。
+- 無関係シートを変更しない。
+
+## 検証
+
+- Aiへ直接追加1件を登録し、Aiだけが24件になる。
+- 同名の通常生成ファイル、同名の直接追加、別キャラクターへの誤登録を検出する。
+- 直接追加を除外し、1件だけ消える。除外無効化で戻る。
+- 使用を外すと消え、再有効化で同じ行が再利用される。
+- 空きF枠と満杯Fの双方で局所更新範囲を比較する。
+- 診断前後で設定・一覧が不変である。
+- GAS構文、競合マーカー、末尾空白、最終改行を確認する。
+- 実Google Sheets未確認事項をローカル結果と分けて報告する。
+
+## 今回追加しないもの
+
+- 別名置換、参照共有
+- Drive取得・リネーム
+- サムネイル・画像検査
+- PSD／CLIP STUDIO操作
+- 退避からの自動復元
+
+## 成果物と完了報告
+
+- 更新済みcharacter_asset_sheet_preview.gs
+- 更新したローカル検証コード
+- 検証結果JSON
+- Fの直接追加と素材リスト反映のローカル視覚証跡
+- 実Google Sheets受入手順
+- 保存モデル、生成順序、重複・除外規則、Ai回帰、未確認事項、残課題を報告する。
+`;
+
+const directCountsReadback = `# 任意ファイル名直接追加 23→24→23 readback
+
+この証跡はAPI忠実ローカルSheetsモックの結果であり、実Google Sheetsの実機証跡ではない。
+
+| 状態 | Body | Head | 個別追加 | 合計 | 一覧更新 |
+|---|---:|---:|---:|---:|---|
+| 登録前 | 5 | 18 | 0 | ${directInitialGeneration.assets.length} | 既存23行 |
+| Fへ登録直後 | 5 | 18 | 1（設定上） | 23 | 自動再生成なし |
+| メニュー再生成後 | ${directGeneration24.bodyCount} | ${directGeneration24.headCount} | ${directGeneration24.directCount} | ${directGeneration24.assets.length} | 24行 |
+| 使用解除して再生成 | ${directGeneration23AfterDisable.bodyCount} | ${directGeneration23AfterDisable.headCount} | ${directGeneration23AfterDisable.directCount} | ${directGeneration23AfterDisable.assets.length} | 23行 |
+| 再有効化 | 5 | 18 | 1 | 24 | 同じF行を再利用 |
+
+- 追加名: \`${directFinalName}\`
+- 種別表示: \`個別追加\`
+- 中間列: \`—\`
+- 最終ファイル名セルの数式: なし
+- 既存Ai 23名: 23/23完全一致のまま
+- Rena直接追加: Rena 1件、Aiへの混入0件
+`;
+
+const fStorageEvidence = {
+  evidenceKind: 'ローカル診断用（実Google Sheetsの証跡ではない）',
+  section: 'F｜個別対応（通常は非表示）',
+  physicalAnchors: {
+    operation: `A${directRule.row}`,
+    finalName: `K${directRule.row}`,
+    characterOrNote: `AI${directRule.row}`,
+    enabled: `BC${directRule.row}`,
+  },
+  values: {
+    operation: directRule.operation,
+    finalName: directRule.target,
+    characterCode: directRule.replacement,
+    enabled: directRule.enabled,
+  },
+  compatibility: {
+    exclusionRows: 'replacement列は従来どおり備考',
+    directRows: 'replacement列を対象キャラクターコードとして使用',
+    legacyHeaderAccepted: '備考（命名には不使用）',
+    candidateHeader: '対象キャラクター（直接追加）／備考',
+    existingRowsRewritten: false,
+  },
+  operationValidation: ['除外', '直接追加'],
+  normallyHidden: true,
+};
+
+const fStorageReadback = `# F個別対応の直接追加保存内容
+
+| 論理項目 | アンカー | 保存値 |
+|---|---|---|
+| 処理 | ${fStorageEvidence.physicalAnchors.operation} | ${fStorageEvidence.values.operation} |
+| 最終ファイル名 | ${fStorageEvidence.physicalAnchors.finalName} | ${fStorageEvidence.values.finalName} |
+| 対象キャラクター | ${fStorageEvidence.physicalAnchors.characterOrNote} | ${fStorageEvidence.values.characterCode} |
+| 使用 | ${fStorageEvidence.physicalAnchors.enabled} | ${fStorageEvidence.values.enabled} |
+
+Fの4論理列と既存の除外保存形式は変更していない。従来の備考列は、処理が「直接追加」の行だけ対象キャラクターコードとして読む。旧見出し「備考（命名には不使用）」もデータ初期化の正式スキーマとして受理し、最初の直接追加時に見出しアンカー1セルだけを「対象キャラクター（直接追加）／備考」へ更新する。
+`;
+
+const directLocalUpdateReadback = `# 直接追加の局所更新readback
+
+| 分類 | ローカル操作相当数 |
+|---|---:|
+| 全呼び出し | ${directAddMetrics.totalCalls} |
+| 変更セル | ${directAddMetrics.touchedCells} |
+| 背景色 | ${directAddMetrics.calls.setBackground || 0} |
+| 罫線 | ${directAddMetrics.calls.setBorder || 0} |
+| 結合／解除 | ${directAddMetrics.calls.merge || 0} |
+| 全シートclear | ${directAddMetrics.calls.clearSheet || 0} |
+
+空きF枠を再利用した登録の計測。候補関数から\`preparePreviewSheet_\`、\`buildSettingsPreview_\`、\`updateSettingsLayout_\`、\`generateCharacterAssetLists_\`は呼ばない。実Google Sheetsの秒数保証ではない。
+`;
+
+const integrationGateReadback = `# 基線受入と次候補の統合ゲート
+
+| 判定 | 統合可否 | 次の動き |
+|---|---|---|
+| 基線SHA-256が${BASELINE_SHA256_AT_START}のまま実機受理 | 条件付きで統合可能 | 候補を検証用コピーへ貼り、直接追加の実機受入を実施 |
+| 基線で不具合が見つかった | 統合停止 | 基線修正を先に完了し、修正版を新しい比較元として直接追加差分を移植 |
+| 基線ファイルのSHA-256が変わった | 自動統合不可 | 変更差分を監査し、初期セットアップ/API互換修正を保持した新候補を作る |
+| 直接追加の実機受入が失敗 | 正本化不可 | 候補だけを修正し、受入中の基線へは触れない |
+
+現在は「次候補・ローカル検証済み・実Google Sheets未確認」。実行用正本とは宣言しない。
+`;
+
+const integrationGatePrompt = `# 次工程Prompt：基線受入後の統合判定と任意ファイル名直接追加の実機受入
+
+## Active Artifacts
+
+- 実機受入中の基線: character_asset_sheet_preview.gs
+- 分離候補: character_asset_sheet_direct_add_candidate.gs
+- 候補検証: test_and_render_direct_add_candidate.cjs
+- 基線作業開始SHA-256: ${BASELINE_SHA256_AT_START}
+- 候補SHA-256: ${separationHashes.candidateGas.sha256}
+
+## 最初の統合ゲート
+
+1. 基線の実Google Sheets受入結果を確認する。
+2. 基線がFAILなら直接追加との統合を停止し、基線の不具合修正を先に行う。
+3. 基線がPASSでも、現在の基線SHA-256を再計算する。${BASELINE_SHA256_AT_START}と異なる場合は自動上書きせず、受理版と分離候補の差分を監査する。
+4. 基線がPASSかつSHA-256一致の場合だけ、分離候補を検証用Google Sheetsで実機受入する。
+5. 分離候補の実機受入が完了するまで、候補を実行用正本・正式運用版と宣言しない。
+
+## 受入対象
+
+- 素材管理 → 個別対応 → 任意ファイル名を1件追加
+- 編集対象が空欄、すべて、未登録なら変更0件でM5へ誘導
+- Fへ処理=直接追加、最終ファイル名、対象キャラクター、使用状態を保存
+- 登録直後は一覧を自動再生成しない
+- 再生成で対象キャラクターへ1素材1行で追加
+- 種別列に個別追加、中間列は—、最終ファイル名は入力完全一致
+- Body／Head／個別追加／合計を区別
+- 使用解除で消え、再有効化で同じ行から戻る
+- 通常生成名との完全一致、使用中直接追加との完全一致、空欄、禁止文字、改行、.png以外、標準形式の別キャラクター名を拒否
+- 類似名は許可
+- 直接追加と除外の同名矛盾を簡易診断で検出
+- 診断はread-only
+
+## 必須回帰
+
+- 空シートから初期セットアップ成功
+- RangeList.setDataValidationは正本・モックとも0件、負例はTypeError
+- Ai直接追加0件でBody 5／Head 18／合計23、正式名23/23
+- 追加有効でAi 24、無効で23、再有効で24
+- Rena直接追加はAiへ混入0
+- UnderWear 5、Underwear 0
+- 既存個別除外が従来どおり動作
+- 通常初期化の書式・結合・行列操作0
+- レイアウト修復は非表示の一回描画
+- 初期セットアップ再実行は変更0件
+- 無関係シート変更0件
+
+## 実機手順
+
+成果物の「実Google Sheets受入手順.md」を検証用コピーで上から実行する。特に23→24→23、登録直後23のまま、F保存4項目、直接追加行の数式なし、Rena分離、矛盾診断、RangeList TypeErrorなしを画面で確認する。
+
+## 禁止事項
+
+- 受入中の基線を直接上書きしない
+- 基線FAIL時に直接追加差分を先行統合しない
+- RangeList.setDataValidationを再導入しない
+- Drive、リネーム、画像検査、PSD、CLIP STUDIOへ拡張しない
+- ローカルモックだけで実機合格・正式運用と報告しない
+
+## 完了報告
+
+- 基線PASS/FAILと現在SHA-256
+- 候補の実機23→24→23
+- F保存、キャラクター分離、重複・入力検査、矛盾診断
+- Range／RangeList API結果
+- 初期セットアップ・初期化・修復・個別除外の回帰
+- 無関係シートへの影響
+- 正本へ統合可能か、基線修正待ちか
+- 実際に正本化した場合だけ新しい正本SHA-256
+`;
+
+const bulkCurrentBehaviorReadback = `# 旧1件追加経路と後継一括登録
+
+| 経路 | 入力 | 保存内容 | 行確保 | 一覧更新 |
+|---|---|---|---|---|
+| 旧「〇〇定義を1件追加」 | なし | 編集対象キャラクターと一部既定値だけ。参照名・コード・使用は空欄 | 空き枠1件、満杯時2物理行 | なし |
+| 後継「〇〇定義をまとめて追加」 | 複数行TSV。表情は1列コード一覧も可 | 参照名、コード、属性、使用、対象キャラクターまで完成 | 必要数を先に算出し、不足分を一度だけ挿入 | なし |
+
+旧関数は互換用内部関数として残るが、通常メニューには表示しない。後継は全行を解析・検証してから変更を開始し、1件追加関数を入力件数分だけ反復しない。
+`;
+
+const bulkExpressionReadback = `# 表情一括追加 readback
+
+この証跡はローカルAPI忠実モックの結果であり、実Google Sheetsの実機証跡ではない。
+
+| ケース | 対象 | 登録 | 空き枠再利用 | 挿入 | 値書込 | 結果 |
+|---|---|---:|---:|---:|---:|---|
+| 1件 | Ai | 1 | 1 | 0回 | ${bulkExpressionOne.valueWriteCalls}回 | 完成定義1件 |
+| 7件 | Ai | ${bulkExpressionSeven.count} | ${bulkExpressionSeven.reusedLogicalRows} | ${bulkExpressionSeven.insertionCalls}回 | ${bulkExpressionSeven.valueWriteCalls}回 | 手動再生成後、各表情6素材 |
+| 同じ7件 | Rena | ${bulkExpressionRenaSeven.count} | ${bulkExpressionRenaSeven.reusedLogicalRows} | ${bulkExpressionRenaSeven.insertionCalls}回 | ${bulkExpressionRenaSeven.valueWriteCalls}回 | Aiへ混入0 |
+| 満杯後20件 | Ai | ${bulkExpressionTwenty.count} | ${bulkExpressionTwenty.reusedLogicalRows} | ${bulkExpressionTwenty.insertionCalls}回（${bulkExpressionTwenty.insertedPhysicalRows}物理行） | ${bulkExpressionTwenty.valueWriteCalls}回 | 20回の挿入なし |
+| 提供30件リスト | Rena | ${suppliedListResult.count} | ${suppliedListResult.reusedLogicalRows} | ${suppliedListResult.insertionCalls}回 | ${suppliedListResult.valueWriteCalls}回 | 1列貼付、Anger２→Anger2 |
+
+Aiの7件追加前に正式23名は23/23一致し、追加後も既存23名を保持した。登録直後には一覧を再生成せず、ユーザーが再生成した後だけ新しい表情を目パチ3種へ展開する。
+`;
+
+const bulkSectionsReadback = `# Body／Head／目パチ／キャラクター一括追加 readback
+
+| 定義 | 登録件数 | 挿入物理行 | 挿入回数 | 値書込回数 | 全サービス呼出し相当 |
+|---|---:|---:|---:|---:|---:|
+${Object.entries(bulkSectionReadbacks).map(([key, value]) => (
+    `| ${key} | ${value.count} | ${value.insertedPhysicalRows} | ${value.insertionCalls} | ${value.valueWriteCalls} | ${value.serviceCalls} |`
+  )).join('\n')}
+
+Body／HeadはAiを自動設定し、目パチとキャラクターは編集対象を要求しない。全ケースで無関係シートの変更、全体clear、背景色・罫線の再描画は0件。
+`;
+
+const bulkAtomicityReadback = `# 一括追加の原子性 readback
+
+| 失敗条件 | 検出時点 | 変更結果 |
+|---|---|---|
+| 2行目の使用状態がMAYBE | 全行解析時 | 0件 |
+| 既存Defaultと重複 | 既存使用中定義との照合時 | 0件 |
+| 編集対象が「すべて」 | 解析前 | 0件、EDIT_TARGET_REQUIRED |
+| 22件の保存途中にsetValues失敗 | 一括書込時 | 挿入行を削除し、既存空き枠の値・数式・入力規則・結合・表示を復元 |
+
+部分成功を正常結果として返す経路はない。エラー文は入力行番号と不正項目を含む。
+`;
+
+const bulkPerformanceReadback = `# 一括定義追加 性能比較
+
+ローカルAPI忠実モックの操作相当数であり、実Google Sheetsの秒数保証ではない。
+
+| 表情件数 | サービス呼出し相当 | 値書込 | 行挿入 | 書式コピー | 入力規則 | 結合／解除 | 背景色 | 罫線 | 全体clear |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | ${bulkExpressionOneMetrics.totalCalls} | ${bulkExpressionOneMetrics.calls.value || 0} | ${bulkExpressionOneMetrics.calls.structure || 0} | ${bulkExpressionOneMetrics.calls.copyFormat || 0} | ${bulkExpressionOneMetrics.calls.validationSet || 0} | ${bulkExpressionOneMetrics.calls.merge || 0} | ${bulkExpressionOneMetrics.calls.setBackground || 0} | ${bulkExpressionOneMetrics.calls.setBorder || 0} | ${bulkExpressionOneMetrics.calls.clearSheet || 0} |
+| 7 | ${bulkExpressionSevenMetrics.totalCalls} | ${bulkExpressionSevenMetrics.calls.value || 0} | ${bulkExpressionSevenMetrics.calls.structure || 0} | ${bulkExpressionSevenMetrics.calls.copyFormat || 0} | ${bulkExpressionSevenMetrics.calls.validationSet || 0} | ${bulkExpressionSevenMetrics.calls.merge || 0} | ${bulkExpressionSevenMetrics.calls.setBackground || 0} | ${bulkExpressionSevenMetrics.calls.setBorder || 0} | ${bulkExpressionSevenMetrics.calls.clearSheet || 0} |
+| 20（空き0） | ${bulkExpressionTwentyMetrics.totalCalls} | ${bulkExpressionTwentyMetrics.calls.value || 0} | ${bulkExpressionTwentyMetrics.calls.structure || 0} | ${bulkExpressionTwentyMetrics.calls.copyFormat || 0} | ${bulkExpressionTwentyMetrics.calls.validationSet || 0} | ${bulkExpressionTwentyMetrics.calls.merge || 0} | ${bulkExpressionTwentyMetrics.calls.setBackground || 0} | ${bulkExpressionTwentyMetrics.calls.setBorder || 0} | ${bulkExpressionTwentyMetrics.calls.clearSheet || 0} |
+
+1件・7件・20件の値書込は各1ブロック。20件満杯時の構造挿入も1回で、設定全体の再描画は全ケース0回。既存の2行結合レイアウトを保つため、結合／解除だけは追加する論理行と列ブロック数に応じて増える。
+`;
+
+const bulkMenuReadback = `# メニュー構成 readback
+
+素材管理 → 定義を追加:
+
+- Body定義をまとめて追加
+- Head定義をまとめて追加
+- 表情定義をまとめて追加
+- 目パチ定義をまとめて追加
+- キャラクターをまとめて追加
+
+旧「1件追加」5項目は通常メニューへ表示しない。個別対応の「任意ファイル名を1件追加」は別目的のため維持する。
+`;
+
+const bulkNextPrompt = `# 次工程Prompt：一括定義追加後継候補の実Google Sheets統合受入
+
+## 対象
+
+- 基線正本: src/character_asset_sheet_preview.gs
+- 親候補: candidates/direct-add/character_asset_sheet_direct_add_candidate.gs
+- 後継候補: candidates/bulk-definition/character_asset_sheet_bulk_definition_candidate.gs
+- 親候補SHA-256: ${PARENT_DIRECT_ADD_SHA256}
+- 後継候補SHA-256: ${separationHashes.candidateGas.sha256}
+
+後継候補だけに、HtmlService内蔵モーダルによるBody／Head／表情／目パチ／キャラクターの一括定義追加を実装済み。基線と親候補は変更していない。後継候補はローカル検証済みだが実Google Sheets未確認であり、正式運用版と宣言しない。
+
+## 受入
+
+検証用Google Sheetsのコピー1冊で、成果物「実Google Sheets受入手順.md」の6手順だけを実施する。
+
+1. 初期セットアップまたは既存設定の読込。
+2. AiへSmile1、Anger２、Cryを表情の1列貼付で一括追加。
+3. 登録直後は一覧が変わらず、設定にSmile1／Anger2／Cry、Ai、✓が入ることを確認。
+4. 一覧再生成で各表情が通常／Wet×目パチ1～3の6件へ展開。
+5. 任意ファイル名直接追加を1件登録し、再生成で増加、使用解除で復元。
+6. 簡易診断が問題なしで、RangeList TypeErrorと実行時エラーがない。
+
+## 合否後
+
+- PASS: 後継候補SHAを再確認し、ユーザー承認後にだけ実行用正本化する。
+- FAIL: 基線と親候補には戻さず、後継候補だけを修正する。エラー文、操作、対象セクション、入力TSV、変更有無を記録する。
+- SHA不一致: 自動統合せず差分監査を先に行う。
+
+## 維持条件
+
+- Ai正式23件、Body 5／Head 18、Default／Smile2／Sad各6、UnderWearを維持。
+- 直接追加23→24→23、個別除外、初期セットアップ、データ初期化、レイアウト修復、read-only診断を維持。
+- RangeList.setDataValidationは正本・モックとも0件。
+- 一括追加は全件検証後、空き枠予約、最大1回の行挿入、連続範囲setValuesで保存する。
+- Drive、リネーム、画像検査、PSD、CLIP STUDIOへ拡張しない。
+
+完了報告では実機PASS/FAIL、確認した一括件数、目パチ展開数、直接追加の増減、診断結果、現在SHA、正本化可否を明記する。
+`;
+
+fs.writeFileSync(path.join(outputDir, 'Ai_23件.txt'), `${expectedNames.join('\n')}\n`, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, 'Ai_24件_直接追加.txt'),
+  `${directGeneration24.assets.map((asset) => asset.finalName).join('\n')}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, 'Ai_23件_直接追加無効.txt'),
+  `${directGeneration23AfterDisable.assets.map((asset) => asset.finalName).join('\n')}\n`,
+  'utf8',
+);
+fs.writeFileSync(path.join(outputDir, 'verification.json'), `${JSON.stringify(verification, null, 2)}\n`, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, '基線_候補_SHA256.json'),
+  `${JSON.stringify(separationHashes, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, 'F個別対応_保存内容.json'),
+  `${JSON.stringify(fStorageEvidence, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, '直接追加_局所更新操作数.json'),
+  `${JSON.stringify(directAddMetrics, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(path.join(outputDir, '性能比較.json'), `${JSON.stringify(performanceComparison, null, 2)}\n`, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, 'Range_RangeList_API互換性監査.json'),
+  `${JSON.stringify(apiContractAudit, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, 'API修正後_性能比較.json'),
+  `${JSON.stringify(apiCompatiblePerformance, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, '完全初期化_性能比較.json'),
+  `${JSON.stringify(initializationPerformanceComparison, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, 'レイアウト修復_一回描画.json'),
+  `${JSON.stringify(layoutRepairReadback, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(path.join(outputDir, 'シート名移行一覧.json'), `${JSON.stringify(migrationEvidence, null, 2)}\n`, 'utf8');
+fs.writeFileSync(path.join(outputDir, '局所更新範囲.md'), localUpdateDescription, 'utf8');
+fs.writeFileSync(path.join(outputDir, '完全初期化_新旧呼び出し経路.md'), initializationCallPaths, 'utf8');
+fs.writeFileSync(path.join(outputDir, 'データ初期化_不変範囲.md'), dataResetInvarianceReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, 'レイアウト修復_一回描画.md'), layoutRepairDescription, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, 'Range_RangeList_API互換性監査.md'),
+  apiCompatibilityReadback,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, '初期セットアップ_readback.md'),
+  initialSetupReadback,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, 'API修正後_性能比較.md'),
+  apiPerformanceReadback,
+  'utf8',
+);
+fs.writeFileSync(path.join(outputDir, '入力規則適用範囲.md'), validationReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, '実Google Sheets受入手順.md'), acceptanceSteps, 'utf8');
+fs.writeFileSync(path.join(outputDir, '直接追加_23_24_23_readback.md'), directCountsReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, 'F個別対応_保存内容_readback.md'), fStorageReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, '直接追加_局所更新操作数.md'), directLocalUpdateReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, '現状分析_1件追加と一括登録.md'), bulkCurrentBehaviorReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, '表情7件_20件_30件一括追加_readback.md'), bulkExpressionReadback, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, 'Body_Head_目パチ_キャラクター一括追加_readback.md'),
+  bulkSectionsReadback,
+  'utf8',
+);
+fs.writeFileSync(path.join(outputDir, '一括追加_原子性失敗_readback.md'), bulkAtomicityReadback, 'utf8');
+fs.writeFileSync(path.join(outputDir, '一括追加_性能比較.md'), bulkPerformanceReadback, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, '一括追加_性能比較.json'),
+  `${JSON.stringify(bulkPerformanceComparison, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(path.join(outputDir, '一括追加_メニュー構成_readback.md'), bulkMenuReadback, 'utf8');
+fs.writeFileSync(
+  path.join(outputDir, '親候補_後継候補_SHA256.json'),
+  `${JSON.stringify(separationHashes, null, 2)}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, '提供30件_正規化後.txt'),
+  `${suppliedListDefinitions.map((definition) => definition.outputCode).join('\n')}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, 'Ai追加用27件_既存3件除外.txt'),
+  `${suppliedListDefinitions
+    .map((definition) => definition.outputCode)
+    .filter((code) => !['Default', 'Smile2', 'Sad'].includes(code))
+    .join('\n')}\n`,
+  'utf8',
+);
+fs.writeFileSync(
+  path.join(outputDir, '次工程Prompt_一括定義追加_実機受入.md'),
+  bulkNextPrompt,
+  'utf8',
+);
+fs.copyFileSync(
+  gasPath,
+  path.join(outputDir, 'character_asset_sheet_bulk_definition_candidate.gs'),
+);
+fs.copyFileSync(
+  __filename,
+  path.join(outputDir, 'test_and_render_bulk_definition_candidate.cjs'),
+);
+
+(async () => {
+  await Promise.all([
+    renderPng(
+      setupSettings,
+      { startRow: 1, endRow: 42, startColumn: 1, endColumn: 64 },
+      '初期セットアップ直後_設定_ローカル診断用.png',
+    ),
+    renderPng(
+      setupAiList,
+      { startRow: 1, endRow: 39, startColumn: 1, endColumn: 8 },
+      '初期セットアップ直後_素材リスト_Ai_ローカル診断用.png',
+    ),
+    renderPng(aiSheet, { startRow: 1, endRow: 39, startColumn: 1, endColumn: 8 }, '素材リスト_Ai_コンパクト固定_ローカル診断用.png'),
+    renderDiagnosticPng(
+      '簡易診断・正常時',
+      context.formatNamingDiagnostics_(normalDiagnostics),
+      '簡易診断_正常_ローカル診断用.png',
+      false,
+    ),
+    renderDiagnosticPng(
+      '簡易診断・異常時',
+      context.formatNamingDiagnostics_(abnormalDiagnostics),
+      '簡易診断_異常_ローカル診断用.png',
+      true,
+    ),
+    renderPng(
+      zeroRenaEvidenceSheet,
+      { startRow: 1, endRow: 20, startColumn: 1, endColumn: 8 },
+      '素材リスト_Rena_0件_ローカル診断用.png',
+    ),
+    renderPng(
+      settingsAfterCloneEvidenceSheet,
+      { startRow: 19, endRow: 172, startColumn: 1, endColumn: 59 },
+      '設定_AiからRena複製後_ローカル診断用.png',
+    ),
+    renderPng(
+      renaEditedSheet,
+      { startRow: 1, endRow: 39, startColumn: 1, endColumn: 8 },
+      '素材リスト_Rena_コード変更後_ローカル診断用.png',
+    ),
+    renderPng(
+      aiSelectedEvidenceSheet,
+      { startRow: 1, endRow: 184, startColumn: 1, endColumn: 59 },
+      '設定_Ai選択_ローカル診断用.png',
+    ),
+    renderPng(
+      renaSelectedEvidenceSheet,
+      { startRow: 1, endRow: 184, startColumn: 1, endColumn: 59 },
+      '設定_Rena選択_ローカル診断用.png',
+    ),
+    renderPng(
+      allSelectedEvidenceSheet,
+      { startRow: 1, endRow: 184, startColumn: 1, endColumn: 59 },
+      '設定_すべて選択_ローカル診断用.png',
+    ),
+    renderPng(
+      settingsBackupEvidenceSheet,
+      { startRow: 1, endRow: 184, startColumn: 1, endColumn: 59 },
+      '完全初期化前_退避設定_ローカル診断用.png',
+    ),
+    renderPng(
+      initializedSettingsEvidenceSheet,
+      { startRow: 1, endRow: 42, startColumn: 1, endColumn: 64 },
+      '完全初期化直後_正式設定UI_ローカル診断用.png',
+    ),
+    renderPng(
+      initializedSettingsEvidenceSheet,
+      { startRow: 1, endRow: 42, startColumn: 1, endColumn: 64 },
+      'データ初期化直後_設定_ローカル診断用.png',
+    ),
+    renderPng(
+      entrySettingsEvidenceSheet,
+      {
+        startRow: entryLayouts.body.titleRow,
+        endRow: entryLayouts.head.titleRow - 1,
+        startColumn: 1,
+        endColumn: 59,
+      },
+      '設定_Body定義行追加_ローカル診断用.png',
+    ),
+    renderPng(
+      exclusionSettingsEvidenceSheet,
+      {
+        startRow: exceptionLayout.titleRow,
+        endRow: Math.min(exceptionLayout.titleRow + 14, exclusionSettingsEvidenceSheet.maxRows),
+        startColumn: 1,
+        endColumn: 60,
+      },
+      '設定_個別除外_ローカル診断用.png',
+    ),
+    renderPng(
+      exclusionListEvidenceSheet,
+      { startRow: 1, endRow: 38, startColumn: 1, endColumn: 8 },
+      '素材リスト_Ai_個別除外後22件_ローカル診断用.png',
+    ),
+    renderDiagnosticPng(
+      '簡易診断・個別除外後',
+      context.formatNamingDiagnostics_(exclusionDiagnostics),
+      '簡易診断_個別除外後_ローカル診断用.png',
+      false,
+    ),
+    renderPng(
+      directSettingsEvidenceSheet,
+      {
+        startRow: directLayout.titleRow,
+        endRow: Math.min(directLayout.titleRow + 14, directSettingsEvidenceSheet.maxRows),
+        startColumn: 1,
+        endColumn: 60,
+      },
+      '設定_F任意ファイル名直接追加_ローカル診断用.png',
+    ),
+    renderPng(
+      directList24EvidenceSheet,
+      { startRow: 1, endRow: 40, startColumn: 1, endColumn: 8 },
+      '素材リスト_Ai_直接追加後24件_ローカル診断用.png',
+    ),
+    renderPng(
+      directList23AfterDisableEvidenceSheet,
+      { startRow: 1, endRow: 39, startColumn: 1, endColumn: 8 },
+      '素材リスト_Ai_直接追加無効後23件_ローカル診断用.png',
+    ),
+    renderDiagnosticPng(
+      '簡易診断・直接追加後',
+      context.formatNamingDiagnostics_(directDiagnostics),
+      '簡易診断_直接追加後_ローカル診断用.png',
+      false,
+    ),
+  ]);
+  console.log(JSON.stringify(verification, null, 2));
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
