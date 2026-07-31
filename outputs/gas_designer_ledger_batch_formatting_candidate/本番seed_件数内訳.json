@@ -1,0 +1,67 @@
+{
+  "evidenceKind": "ローカルAPI忠実モック（実Google Sheets未確認）",
+  "legacyFixtures": {
+    "minimal": {
+      "body": 5,
+      "head": 18,
+      "total": 23,
+      "exactNames": "23/23"
+    },
+    "performance": {
+      "body": 5,
+      "head": 180,
+      "total": 185
+    }
+  },
+  "productionSeed": {
+    "characters": 3,
+    "expressionUnique": 30,
+    "expressionDefinitions": 66,
+    "outfitUnique": 19,
+    "characterOutfitPairs": 27,
+    "wetOutfitPairs": 9,
+    "body": 54,
+    "logicalHead": 2376,
+    "logicalTotal": 2430,
+    "physicalHeadTasks": 1980,
+    "physicalTotalTasks": 2034,
+    "sharedLogicalReferences": 396,
+    "perCharacter": {
+      "Ai": {
+        "expressions": 22,
+        "outfits": 9,
+        "body": 18,
+        "logicalHead": 792,
+        "logicalTotal": 810,
+        "physicalHeadTasks": 660,
+        "physicalHeadGroups": 10
+      },
+      "Rena": {
+        "expressions": 22,
+        "outfits": 9,
+        "body": 18,
+        "logicalHead": 792,
+        "logicalTotal": 810,
+        "physicalHeadTasks": 660,
+        "physicalHeadGroups": 10
+      },
+      "Narumi": {
+        "expressions": 22,
+        "outfits": 9,
+        "body": 18,
+        "logicalHead": 792,
+        "logicalTotal": 810,
+        "physicalHeadTasks": 660,
+        "physicalHeadGroups": 10
+      }
+    }
+  },
+  "localPerformance": {
+    "Ai810ListMedianMilliseconds": 30.582,
+    "initialSetupThreeListsAndDiffMilliseconds": 596.208,
+    "listValueWriteCalls": 13,
+    "listFormulaWriteCalls": 6,
+    "listStructuralCalls": 0,
+    "note": "ローカルモック値であり、実Google Sheets速度を保証しない"
+  }
+}

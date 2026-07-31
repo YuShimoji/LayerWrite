@@ -1,5 +1,29 @@
 # CONTINUATION
 
+## 現在の作業単位: 初期セットアップ設定表の一括描画候補
+
+- タスク: display polish候補を親に、設定表のセル単位描画だけを一括化した分離後継候補
+- branch: `codex/designer-ledger-batch-formatting-candidate`
+- implementation/base HEAD: `194198d6f94036cf77873e6ad58a3e68e9bcda91`
+- final implementation commit: commit後に確定
+- remote branch: `origin/codex/designer-ledger-batch-formatting-candidate`
+- main・master統合 / PR / 正式正本化: 未実施
+- 実Google Sheets: 未操作・未確認
+
+| 区分 | ファイル | SHA-256 |
+| --- | --- | --- |
+| 一括描画後継候補 GAS | `candidates/designer-ledger-batch-formatting/character_asset_sheet_designer_ledger_batch_formatting_candidate.gs` | `AB0CF7E55C5063C304ADC22DAA06B0AE0D2DA26F3BAB69F6D54EC8B143F16E3C` |
+| 一括描画ローカル検証 | `tests/test_and_render_designer_ledger_batch_formatting_candidate.cjs` | `8D9A75FA7C88364640461630FA3DC0BDADD11EF353E8296542EAF7D68CE70AA1` |
+| 親・display polish候補 GAS | `candidates/designer-ledger-display-polish/character_asset_sheet_designer_ledger_display_polish_candidate.gs` | `8A0EC71CD2C033A3F4D7F2C5A77AA415B9AE0125A41E29B82FFFA651C954B856`（不変） |
+
+初期セットアップの主要ボトルネックは、`設定`のデータ部で各論理セルごとに値、背景色、文字色、文字書式、配置、罫線を個別送信していたことだった。後継候補では、各セクションの値・背景色・文字色・配置を2次元配列へ組み立て、罫線と共通文字書式を含めて範囲単位で送信する。表示内容、黄色入力セル、行列構造、結合計画は変更していない。
+
+同一本番seed初期セットアップをローカル実Google Sheets互換モックで比較し、全サービス操作は11,152回から4,333回へ61.1%減、背景色943→184、その他書式5,630→1,082、値938→179、罫線933→174となった。これら4分類は80%以上減少した。結合は934回のままである。Range互換APIには非連続範囲を一括結合する操作がないためで、ここをさらに削減するにはAdvanced Sheets APIの`batchUpdate`等を使う別設計が必要になる。
+
+親系統309/309と今回focused 10/10、合計319/319が合格した。3キャラクター各810件、論理2,430件、本番seed、命名、差分、migration merge fix、recovery UX、表示更新、全管理シートの結合交差0、`RangeList.setDataValidation()` 0件、無関係シート不変を維持した。ローカル診断画像`初期セットアップ_設定表一括描画_ローカル診断用.png`を目視し、値、淡い黄色、文字、罫線、結合位置に崩れがないことを確認した。
+
+成果物ルートは`outputs/gas_designer_ledger_batch_formatting_candidate/`。`全検証結果.json`、`batch_formatting_verification.json`、`初期セットアップ_設定表一括描画_readback.md`、診断画像、`実Google Sheets_最終受入手順.md`、`次工程_単一Prompt.md`を含む。次工程は空の検証用Google Sheetsで「初期セットアップ」を1回実行し、所要時間、セル単位の長時間着色が解消したか、3一覧各810件、簡易診断を確認する。実機PASS前に正本へ統合しない。
+
 ## 現在の作業単位: display polish後継候補
 
 - タスク: migration merge fix候補を親にした表示調整の分離後継候補

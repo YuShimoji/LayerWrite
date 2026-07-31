@@ -1,10 +1,10 @@
 # LayerWrite 引き継ぎ
 
-更新日: 2026-07-30
+更新日: 2026-07-31
 
 ## 現在地
 
-実API互換版の基線と全親候補を変更せず保存しています。migration merge fix候補を親として、「使い方」の業務用文言、差分確認の均等列幅、既存production schemaへ初期化なしで反映する原子的な表示更新を分離実装しました。実機で長時間化した結合直前検査も、交差検出を維持したままシート単位の読取へ局所修正しています。
+実API互換版の基線と全親候補を変更せず保存しています。最新候補では、初期セットアップ時に`設定`を1セルずつ着色・書式設定していた経路を、セクション単位の配列書込へ局所変更しました。本番seed、migration、recovery UX、表示調整、命名、差分、一覧生成は変更していません。
 
 | 対象 | SHA-256 | 判定 |
 |---|---|---|
@@ -27,8 +27,25 @@
 | `candidates/designer-ledger-migration-merge-fix/character_asset_sheet_designer_ledger_migration_merge_fix_candidate.gs` | `5DA1A3317CFCBD24D70B627743F3729D814D3ED9B4D37B95F6EDBA5A7A9CFDB1` | migration結合修正の親候補、不変 |
 | `candidates/designer-ledger-display-polish/character_asset_sheet_designer_ledger_display_polish_candidate.gs` | `8A0EC71CD2C033A3F4D7F2C5A77AA415B9AE0125A41E29B82FFFA651C954B856` | display polishの最新分離後継候補、実Google Sheets未確認・正本未統合 |
 | `tests/test_and_render_designer_ledger_display_polish_candidate.cjs` | `14C15641C5DF46F9D13F594ACFAF22069039F7173886AA21E4CF900D87DE5CBF` | 既存285/285＋display polish 24/24、合計309/309 |
+| `candidates/designer-ledger-batch-formatting/character_asset_sheet_designer_ledger_batch_formatting_candidate.gs` | `AB0CF7E55C5063C304ADC22DAA06B0AE0D2DA26F3BAB69F6D54EC8B143F16E3C` | 設定表一括描画の最新分離後継候補、実Google Sheets未確認・正本未統合 |
+| `tests/test_and_render_designer_ledger_batch_formatting_candidate.cjs` | `8D9A75FA7C88364640461630FA3DC0BDADD11EF353E8296542EAF7D68CE70AA1` | 既存309/309＋一括描画10/10、合計319/319 |
 
 基線は候補開発の開始時と終了時でSHA-256が一致しており、変更されていません。
+
+## 初期セットアップ設定表の一括描画候補
+
+`設定`データ部の値、背景色、文字色、配置、罫線を、セルごとの連続呼び出しからセクション単位の範囲書込へ変更しました。同じ本番seedを使うローカル互換モックでは、初期セットアップ全体のサービス操作が11,152回から4,333回へ61.1%減り、背景色・値・罫線・その他書式はそれぞれ80%以上減りました。
+
+| 描画要素 | 変更前 | 変更後 | 契約 |
+|---|---:|---:|---|
+| 全サービス操作 | 11,152 | 4,333 | 61.1%減 |
+| 背景色 | 943 | 184 | 80.5%減 |
+| 値 | 938 | 179 | 80.9%減 |
+| 罫線 | 933 | 174 | 81.4%減 |
+| その他書式 | 5,630 | 1,082 | 80.8%減 |
+| 結合 | 934 | 934 | 表示構造維持 |
+
+結合はRange互換API上で個別のままです。319/319のローカル検証と診断画像は合格していますが、実Google Sheetsの所要時間は未確認です。次は空の検証用コピーで初期セットアップを1回実行し、開始から完了までを計測してください。
 
 ## デザイナー引渡し用の最新候補
 
