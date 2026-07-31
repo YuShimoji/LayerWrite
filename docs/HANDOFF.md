@@ -4,7 +4,7 @@
 
 ## 現在地
 
-実API互換版の基線と全親候補を変更せず保存しています。最新候補では、初期セットアップ時に`設定`を1セルずつ着色・書式設定していた経路を、セクション単位の配列書込へ局所変更しました。本番seed、migration、recovery UX、表示調整、命名、差分、一覧生成は変更していません。
+実API互換版の基線と全親候補を変更せず保存しています。最新候補では、前候補で残っていた`使い方`、`命名ルール`、`差分確認`、設定見出し等の表示ブロック単位の整形を、同一書式ごとの`RangeList`へまとめました。本番seed、migration、recovery UX、表示調整、命名、差分、一覧生成は変更していません。
 
 | 対象 | SHA-256 | 判定 |
 |---|---|---|
@@ -29,8 +29,25 @@
 | `tests/test_and_render_designer_ledger_display_polish_candidate.cjs` | `14C15641C5DF46F9D13F594ACFAF22069039F7173886AA21E4CF900D87DE5CBF` | 既存285/285＋display polish 24/24、合計309/309 |
 | `candidates/designer-ledger-batch-formatting/character_asset_sheet_designer_ledger_batch_formatting_candidate.gs` | `AB0CF7E55C5063C304ADC22DAA06B0AE0D2DA26F3BAB69F6D54EC8B143F16E3C` | 設定表一括描画の最新分離後継候補、実Google Sheets未確認・正本未統合 |
 | `tests/test_and_render_designer_ledger_batch_formatting_candidate.cjs` | `8D9A75FA7C88364640461630FA3DC0BDADD11EF353E8296542EAF7D68CE70AA1` | 既存309/309＋一括描画10/10、合計319/319 |
+| `candidates/designer-ledger-range-list-formatting/character_asset_sheet_designer_ledger_range_list_formatting_candidate.gs` | `C7076B202191481D8077246A893BE5227B2282DAADD98660176CB9B54F37E4BB` | 生成表示シートRangeList一括整形の最新分離後継候補、実Google Sheets未確認・正本未統合 |
+| `tests/test_and_render_designer_ledger_range_list_formatting_candidate.cjs` | `5B08ABB863A312FD7EE9ED435703B1A70DB502DE948A13996C18D5FBEDA52FFA` | 既存319/319＋RangeList一括整形10/10、合計329/329 |
 
 基線は候補開発の開始時と終了時でSHA-256が一致しており、変更されていません。
+
+## 生成表示シートのRangeList一括整形候補
+
+前候補は設定データ範囲をまとめた一方、表示シートの見出しや説明表を作る`mergeAndStyle_`に、背景、文字、配置、折返し、罫線の表示ブロック単位呼び出しが残っていました。最新候補は生成シート内の同一書式範囲を収集し、描画の最後に`RangeList`で一括適用します。値、結合、色、表示内容、行列構造は不変です。
+
+| 初期セットアップのサービス操作 | 前候補 | 最新候補 | 変化 |
+|---|---:|---:|---:|
+| 全操作 | 4,333 | 3,675 | 15.2%減 |
+| 背景 | 184 | 74 | 59.8%減 |
+| 文字・配置・折返し | 1,082 | 434 | 59.9%減 |
+| 罫線 | 174 | 65 | 62.6%減 |
+| 値 | 179 | 179 | 不変 |
+| 結合 | 934 | 934 | 不変 |
+
+329/329のローカル検証、全管理シートの結合交差0、Ai／Rena／Narumi各810件、合計2,430件を確認しました。値179回と結合934回は整形ではなく、既存表示と原子性を維持するため順次処理のままです。実Google Sheetsの所要時間は未確認なので、次は空の検証用コピーで初期セットアップを1回だけ実行し、開始から完了までを計測してください。
 
 ## 初期セットアップ設定表の一括描画候補
 

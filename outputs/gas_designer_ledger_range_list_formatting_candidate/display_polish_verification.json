@@ -1,0 +1,152 @@
+{
+  "evidenceKind": "ローカル実Google Sheets互換モック（実Google Sheets未確認）",
+  "initialSetupServiceMetrics": {
+    "calls": {
+      "spreadsheetRead": 25,
+      "sheetStructure": 7,
+      "spreadsheetNavigation": 2,
+      "visibility": 168,
+      "range": 1381,
+      "merge": 934,
+      "validationClear": 10,
+      "clearSheet": 8,
+      "structure": 16,
+      "columnWidth": 54,
+      "rowHeight": 16,
+      "setBackground": 74,
+      "formatOther": 434,
+      "value": 179,
+      "setBorder": 65,
+      "read": 71,
+      "validationSet": 153,
+      "rangeList": 56,
+      "rangeListGetRanges": 2,
+      "mergeRead": 1,
+      "formula": 18,
+      "filter": 1
+    },
+    "totalCalls": 3675,
+    "touchedCells": 50158,
+    "maxMutationCells": 40960
+  },
+  "wording": {
+    "removed": [
+      "まずはこの4ステップ",
+      "まずはこの４ステップ",
+      "重要な注意"
+    ],
+    "headings": [
+      "基本操作",
+      "操作一覧",
+      "シート構成",
+      "運用上の注意"
+    ],
+    "intro": "設定した定義からファイル名一覧を生成します。書き出し時は「最終ファイル名」列を使用してください。",
+    "steps": [
+      "1｜対象を選択",
+      "2｜定義を入力",
+      "3｜一覧を更新",
+      "4｜ファイル名をコピー"
+    ]
+  },
+  "columnGrid": {
+    "physicalColumns": {
+      "left": {
+        "displayName": 1,
+        "characters": [
+          2,
+          3,
+          4
+        ],
+        "judgment": 5
+      },
+      "right": {
+        "displayName": 8,
+        "characters": [
+          9,
+          10,
+          11
+        ],
+        "judgment": 12
+      },
+      "panelGap": 7
+    },
+    "pixelWidths": {
+      "displayName": 240,
+      "character": 150,
+      "judgment": 190,
+      "base": 120,
+      "panelGap": 100
+    },
+    "bodyCharacters": [
+      150,
+      150,
+      150
+    ],
+    "headCharacters": [
+      150,
+      150,
+      150
+    ],
+    "expressionCharacters": [
+      150,
+      150,
+      150
+    ],
+    "summaryStable": true,
+    "longTextStable": true
+  },
+  "displayRefresh": {
+    "changedSheets": [
+      "使い方",
+      "差分確認"
+    ],
+    "protectedStateUnchanged": true,
+    "settingsDefinitionsAndExceptionsUnchanged": true,
+    "materialListsUnchanged": true,
+    "unrelatedSheetUnchanged": true,
+    "backupsCreated": 0,
+    "leftoverTemporarySheets": 0,
+    "failurePreservedExisting": true,
+    "legacyStoppedWithoutChanges": true
+  },
+  "migrationPerformance": {
+    "mergeReadCalls": 5,
+    "previousPerMergeReadRisk": 895,
+    "note": "Aiのみ使用ONの旧台帳migrationで、結合ごとの読取をシート単位の完成後監査へ縮小"
+  },
+  "inheritedRegression": {
+    "passed": 285,
+    "total": 285
+  },
+  "checks": {
+    "001_old_halfwidth_four_step_heading_absent": true,
+    "002_old_fullwidth_four_step_heading_absent": true,
+    "003_old_important_notice_heading_absent": true,
+    "004_new_headings_intro_and_four_steps_present": true,
+    "005_body_ai_rena_narumi_widths_equal": true,
+    "006_head_ai_rena_narumi_widths_equal": true,
+    "007_expression_ai_rena_narumi_widths_equal": true,
+    "008_left_and_right_character_widths_equal": true,
+    "009_summary_drawing_does_not_change_character_widths": true,
+    "010_long_labels_and_judgments_do_not_change_character_widths": true,
+    "011_all_management_sheet_merge_intersections_0": true,
+    "012_usage_text_change_preserves_dynamic_layout": true,
+    "013_display_refresh_changes_only_guide_and_diff": true,
+    "014_display_refresh_failure_preserves_existing_display_sheets": true,
+    "015_legacy_schema_migration_completes": true,
+    "016_existing_285_checks_preserved": true,
+    "017_seed_naming_diff_sharing_recovery_values_unchanged": true,
+    "018_range_list_set_data_validation_0": true,
+    "019_unrelated_sheet_unchanged": true,
+    "020_syntax_hygiene_and_no_auto_resize": true,
+    "021_migration_merge_reads_are_sheet_bounded": true,
+    "022_parent_migration_merge_fix_sha_unchanged": true,
+    "023_legacy_display_refresh_stops_without_changes": true,
+    "024_display_refresh_creates_no_backup_or_leftover_temporary_sheet": true
+  },
+  "totals": {
+    "passed": 24,
+    "total": 24
+  }
+}

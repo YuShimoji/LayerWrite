@@ -2,7 +2,7 @@
 
 Google Sheets上でキャラクター素材の命名台帳を管理するGoogle Apps Scriptです。
 
-現在は、受入中の実行基線から候補を段階分離し、display polishを親にした初期セットアップ設定表の一括描画候補まで保存しています。最新候補が実Google Sheetsで合格するまで、実行用正本へ統合しないでください。
+現在は、受入中の実行基線から候補を段階分離し、設定表一括描画を親にした生成表示シートのRangeList一括整形候補まで保存しています。最新候補が実Google Sheetsで合格するまで、実行用正本へ統合しないでください。
 
 ## 再開位置
 
@@ -17,8 +17,9 @@ Google Sheets上でキャラクター素材の命名台帳を管理するGoogle 
 | migration結合修正の親候補 | `candidates/designer-ledger-migration-merge-fix/character_asset_sheet_designer_ledger_migration_merge_fix_candidate.gs` | SHA-256 `5DA1A331...CFDB1`、不変 |
 | display polishの最新後継候補 | `candidates/designer-ledger-display-polish/character_asset_sheet_designer_ledger_display_polish_candidate.gs` | SHA-256 `8A0EC71C...4B856`、実機未確認・正本未統合 |
 | 初期セットアップ一括描画の最新候補 | `candidates/designer-ledger-batch-formatting/character_asset_sheet_designer_ledger_batch_formatting_candidate.gs` | SHA-256 `AB0CF7E5...16E3C`、実機未確認・正本未統合 |
+| 生成表示シートRangeList一括整形の最新候補 | `candidates/designer-ledger-range-list-formatting/character_asset_sheet_designer_ledger_range_list_formatting_candidate.gs` | SHA-256 `C7076B20...E4BB`、実機未確認・正本未統合 |
 | 基線検証 | `tests/test_and_render.cjs` | API忠実ローカルモック |
-| 最新候補の検証 | `tests/test_and_render_designer_ledger_batch_formatting_candidate.cjs` | 親309/309＋focused 10/10、合計319/319合格 |
+| 最新候補の検証 | `tests/test_and_render_designer_ledger_range_list_formatting_candidate.cjs` | 親319/319＋focused 10/10、合計329/329合格 |
 | 引き継ぎ | `docs/HANDOFF.md` | 状態、境界、次の判断を集約 |
 
 ## ローカル検証
@@ -29,12 +30,12 @@ Google Sheets上でキャラクター素材の命名台帳を管理するGoogle 
 $env:CODEX_NODE_MODULES = "<Codex workspace dependencies の node_modules>"
 $env:BASELINE_GAS_PATH = (Resolve-Path ".\src\character_asset_sheet_preview.gs")
 $env:BASELINE_HARNESS_PATH = (Resolve-Path ".\tests\test_and_render.cjs")
-node .\tests\test_and_render_designer_ledger_batch_formatting_candidate.cjs `
-  .\candidates\designer-ledger-batch-formatting\character_asset_sheet_designer_ledger_batch_formatting_candidate.gs `
-  .\outputs\gas_designer_ledger_batch_formatting_candidate
+node .\tests\test_and_render_designer_ledger_range_list_formatting_candidate.cjs `
+  .\candidates\designer-ledger-range-list-formatting\character_asset_sheet_designer_ledger_range_list_formatting_candidate.gs `
+  .\outputs\gas_designer_ledger_range_list_formatting_candidate
 ```
 
-実Google Sheetsの受入手順は`outputs/gas_designer_ledger_batch_formatting_candidate/実Google Sheets_最終受入手順.md`にあります。空の検証用コピーで「初期セットアップ」を1回実行し、所要時間と設定表の描画、3一覧各810件、簡易診断を確認する手順です。
+実Google Sheetsの受入手順は`outputs/gas_designer_ledger_range_list_formatting_candidate/実Google Sheets_最終受入手順.md`にあります。空の検証用コピーで「初期セットアップ」を1回実行し、所要時間、整形の一括反映、3一覧各810件、簡易診断を確認する手順です。
 
 ## 重要な境界
 

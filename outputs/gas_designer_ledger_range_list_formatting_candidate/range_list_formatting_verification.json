@@ -1,0 +1,72 @@
+{
+  "evidenceKind": "ローカル実Google Sheets互換モック（実Google Sheets未確認）",
+  "parentCandidate": {
+    "sha256": "AB0CF7E55C5063C304ADC22DAA06B0AE0D2DA26F3BAB69F6D54EC8B143F16E3C",
+    "unchanged": true
+  },
+  "changeScope": "生成表示シートの同一書式範囲をRangeListでまとめ、背景・文字・配置・折返し・罫線を一括適用",
+  "initialSetupServiceCallComparison": {
+    "totalCalls": {
+      "before": 4333,
+      "after": 3675,
+      "reduced": 658,
+      "reductionPercent": 15.2
+    },
+    "setBackground": {
+      "before": 184,
+      "after": 74,
+      "reduced": 110,
+      "reductionPercent": 59.8
+    },
+    "formatOther": {
+      "before": 1082,
+      "after": 434,
+      "reduced": 648,
+      "reductionPercent": 59.9
+    },
+    "setBorder": {
+      "before": 174,
+      "after": 65,
+      "reduced": 109,
+      "reductionPercent": 62.6
+    },
+    "value": {
+      "before": 179,
+      "after": 179,
+      "reduced": 0,
+      "reductionPercent": 0
+    },
+    "merge": {
+      "before": 934,
+      "after": 934,
+      "reduced": 0,
+      "reductionPercent": 0
+    }
+  },
+  "rangeListCalls": 56,
+  "retainedIndividualOperations": {
+    "values": 179,
+    "merges": 934,
+    "note": "値と結合は変更せず、整形だけをRangeListへ分離した"
+  },
+  "inheritedRegression": {
+    "passed": 319,
+    "total": 319
+  },
+  "checks": {
+    "001_parent_batch_formatting_sha_unchanged": true,
+    "002_generated_sheet_styles_are_queued": true,
+    "003_same_style_ranges_use_one_range_list": true,
+    "004_range_list_batches_all_format_properties": true,
+    "005_background_font_and_border_calls_reduced_about_60_percent": true,
+    "006_total_initial_setup_calls_reduced_again": true,
+    "007_values_merges_and_layout_contract_unchanged": true,
+    "008_three_character_lists_and_2430_assets_unchanged": true,
+    "009_existing_319_checks_preserved": true,
+    "010_range_list_data_validation_misuse_remains_0": true
+  },
+  "totals": {
+    "passed": 10,
+    "total": 10
+  }
+}

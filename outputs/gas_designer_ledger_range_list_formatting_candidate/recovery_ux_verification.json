@@ -1,0 +1,104 @@
+{
+  "evidenceKind": "ローカルAPI忠実モック（実Google Sheets未確認）",
+  "menu": {
+    "preserve": "設定を本番初期状態へ戻す（個別対応を保持）",
+    "complete": "設定を完全初期化（個別対応も削除）",
+    "destructiveNoButton": false,
+    "completeConfirmationText": "完全初期化"
+  },
+  "preserveReset": {
+    "backupName": "退避_設定_20260730_100100",
+    "preservedExceptions": 2,
+    "customCharacterPreserved": false,
+    "productionSeedCoverage": true,
+    "listSheetsDeleted": 0,
+    "unrelatedSheetChanges": 0
+  },
+  "completeReset": {
+    "backupName": "退避_設定_20260730_100300",
+    "preservedExceptions": 0,
+    "customCharacterPreserved": false,
+    "customBodyPreserved": false,
+    "customExpressionPreserved": false,
+    "productionSeedCoverage": true,
+    "listSheetsDeleted": 0,
+    "unrelatedSheetChanges": 0
+  },
+  "cancellation": [
+    {
+      "label": "誤入力",
+      "selectedButton": "OK",
+      "responseText": "完全初期",
+      "alerts": [
+        "完全初期化を中止しました。\n確認文字列が一致しないため、設定は変更していません。\nOK"
+      ],
+      "changed": false,
+      "backupsCreated": 0
+    },
+    {
+      "label": "キャンセル",
+      "selectedButton": "CANCEL",
+      "responseText": "完全初期化",
+      "alerts": [],
+      "changed": false,
+      "backupsCreated": 0
+    },
+    {
+      "label": "閉じる",
+      "selectedButton": "CLOSE",
+      "responseText": "完全初期化",
+      "alerts": [],
+      "changed": false,
+      "backupsCreated": 0
+    }
+  ],
+  "legacyRepairGuidance": {
+    "threw": false,
+    "mutationCalls": 0,
+    "backupSheetsCreated": 0,
+    "guidanceShown": true
+  },
+  "productionRepair": {
+    "repaired": true,
+    "insertedRows": 172
+  },
+  "authorityBoundary": {
+    "direct": {
+      "characters": 3,
+      "expressionUnique": 30,
+      "expressionDefinitions": 66,
+      "outfitUnique": 19,
+      "characterOutfitPairs": 27,
+      "wetOutfitPairs": 9
+    },
+    "derived": {
+      "body": 54,
+      "head": 2376,
+      "logicalTotal": 2430,
+      "physicalTotal": 2034,
+      "sharedReferences": 396
+    }
+  },
+  "checks": {
+    "001_menu_preserve_and_complete_are_separate": true,
+    "002_no_destructive_no_button": true,
+    "003_complete_reset_exact_confirmation": true,
+    "004_preserve_reset_keeps_direct_and_exclusion": true,
+    "005_preserve_reset_restores_seed": true,
+    "006_preserve_reset_backup_and_lists_unchanged": true,
+    "007_complete_reset_clears_individual_and_custom": true,
+    "008_complete_reset_restores_seed": true,
+    "009_complete_reset_backup_and_unrelated_unchanged": true,
+    "010_wrong_confirmation_change0": true,
+    "011_cancel_change0": true,
+    "012_close_change0": true,
+    "013_legacy_repair_guides_without_mutation": true,
+    "014_production_repair_still_works": true,
+    "015_parent_schema_migration_candidate_unchanged": true,
+    "016_authority_boundary_is_explicit": true
+  },
+  "totals": {
+    "passed": 16,
+    "total": 16
+  }
+}

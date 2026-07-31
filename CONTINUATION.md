@@ -1,5 +1,29 @@
 # CONTINUATION
 
+## 現在の作業単位: 生成表示シートのRangeList一括整形候補
+
+- タスク: 設定表一括描画候補を親に、残っていたセル／結合表示ブロック単位の整形をRangeListへまとめた分離後継候補
+- branch: `codex/designer-ledger-range-list-formatting-candidate`
+- implementation/base HEAD: `26c6d2e88ea94663ef44d17b49298d6c2a4fea9d`
+- implementation commit / final HEAD: commit後に確定
+- remote branch: `origin/codex/designer-ledger-range-list-formatting-candidate`
+- main・master統合 / PR / 正式正本化: 未実施
+- 実Google Sheets: 未操作・未確認
+
+| 区分 | ファイル | SHA-256 |
+| --- | --- | --- |
+| RangeList一括整形後継候補 GAS | `candidates/designer-ledger-range-list-formatting/character_asset_sheet_designer_ledger_range_list_formatting_candidate.gs` | `C7076B202191481D8077246A893BE5227B2282DAADD98660176CB9B54F37E4BB` |
+| RangeList一括整形ローカル検証 | `tests/test_and_render_designer_ledger_range_list_formatting_candidate.cjs` | `5B08ABB863A312FD7EE9ED435703B1A70DB502DE948A13996C18D5FBEDA52FFA` |
+| 親・設定表一括描画候補 GAS | `candidates/designer-ledger-batch-formatting/character_asset_sheet_designer_ledger_batch_formatting_candidate.gs` | `AB0CF7E55C5063C304ADC22DAA06B0AE0D2DA26F3BAB69F6D54EC8B143F16E3C`（不変） |
+
+前候補は`設定`のデータ範囲を一括化したが、`使い方`、`命名ルール`、`差分確認`、設定見出しなどを描く`mergeAndStyle_`には、結合表示ブロックごとの背景、文字、配置、折返し、罫線設定が残っていた。後継候補では生成予定シートごとに同一書式の範囲を収集し、描画と結合計画の確定後に`RangeList`でまとめて適用する。値、結合、行列構造、色、表示文言は変更していない。既存シートを修復する経路は従来の直接書式を維持し、生成シートだけを一括化した。
+
+ローカル実Google Sheets互換モックで、前候補比は全サービス操作4,333→3,675（15.2%減）、背景184→74（59.8%減）、文字・配置・折返し1,082→434（59.9%減）、罫線174→65（62.6%減）となった。display polish時点の11,152回からは67.0%減である。値179回と結合934回は表示・原子性契約を維持するため不変であり、整形処理ではない。結合も一括化する場合はAdvanced Sheets APIの`batchUpdate`等を使う別設計になる。
+
+親系統319/319と今回focused 10/10、合計329/329が合格した。Ai／Rena／Narumiの素材リストを3枚生成し、各810件、論理合計2,430件、Body各18、Head各792を確認した。本番seed、migration、recovery UX、命名、差分、共有、全管理シートの結合交差0、`RangeList.setDataValidation()` 0件、無関係シート変更0を維持した。ローカル診断画像では設定、使い方、差分確認の値、色、文字、罫線、2×2配置に崩れがないことを目視確認した。
+
+成果物ルートは`outputs/gas_designer_ledger_range_list_formatting_candidate/`。`全検証結果.json`、`range_list_formatting_verification.json`、`初期セットアップ_RangeList一括整形_readback.md`、診断画像、`実Google Sheets_最終受入手順.md`、`次工程_単一Prompt.md`を含む。次工程は空の検証用Google Sheetsで「初期セットアップ」を1回実行し、所要時間、整形がセル単位の長時間処理に戻らないこと、3一覧各810件、簡易診断を確認する。実機PASS前に正式正本へ統合しない。
+
 ## 現在の作業単位: 初期セットアップ設定表の一括描画候補
 
 - タスク: display polish候補を親に、設定表のセル単位描画だけを一括化した分離後継候補
