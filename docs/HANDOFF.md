@@ -4,7 +4,7 @@
 
 ## 現在地
 
-実API互換版の基線と全親候補を変更せず保存しています。最新候補では、前候補で残っていた`使い方`、`命名ルール`、`差分確認`、設定見出し等の表示ブロック単位の整形を、同一書式ごとの`RangeList`へまとめました。本番seed、migration、recovery UX、表示調整、命名、差分、一覧生成は変更していません。
+実API互換版の基線と全親候補を変更せず保存しています。最新候補では、素材リストの通常生成名と数式表示から`.png`付加を除去し、初期状態から拡張子なしの最終名を出力します。親のRangeList一括整形、本番seed、migration、recovery UX、表示調整、命名要素、差分、一覧件数は変更していません。
 
 | 対象 | SHA-256 | 判定 |
 |---|---|---|
@@ -31,8 +31,24 @@
 | `tests/test_and_render_designer_ledger_batch_formatting_candidate.cjs` | `8D9A75FA7C88364640461630FA3DC0BDADD11EF353E8296542EAF7D68CE70AA1` | 既存309/309＋一括描画10/10、合計319/319 |
 | `candidates/designer-ledger-range-list-formatting/character_asset_sheet_designer_ledger_range_list_formatting_candidate.gs` | `C7076B202191481D8077246A893BE5227B2282DAADD98660176CB9B54F37E4BB` | 生成表示シートRangeList一括整形の最新分離後継候補、実Google Sheets未確認・正本未統合 |
 | `tests/test_and_render_designer_ledger_range_list_formatting_candidate.cjs` | `5B08ABB863A312FD7EE9ED435703B1A70DB502DE948A13996C18D5FBEDA52FFA` | 既存319/319＋RangeList一括整形10/10、合計329/329 |
+| `candidates/designer-ledger-extensionless-filenames/character_asset_sheet_designer_ledger_extensionless_filenames_candidate.gs` | `69F339EAB6C02FF8B120B0C96E061A4D98DE8B2600E773223DB24D5EE736D223` | 拡張子なし最終名の最新分離後継候補、実Google Sheets未確認・正本未統合 |
+| `tests/test_and_render_designer_ledger_extensionless_filenames_candidate.cjs` | `6148B635A831C5DC5A96C41FBBAC529A5E677238BA12C05307A7DCEEDEF8DFB5` | 既存329/329＋拡張子なし10/10、合計339/339 |
 
 基線は候補開発の開始時と終了時でSHA-256が一致しており、変更されていません。
+
+## 最終ファイル名の拡張子なし候補
+
+通常生成と素材リストH列の数式は、`ADVBody_...`／`ADVHead_...`の末尾に`.png`を付けません。初期セットアップ、一覧再生成、命名順序変更、本番seed移行のいずれでも同じ契約です。
+
+| 対象 | 新しい扱い | 互換性 |
+|---|---|---|
+| 通常生成名 | 拡張子なし | 3人各810件、合計2,430件は不変 |
+| 最終名数式 | `TEXTJOIN`の結果だけを表示 | `.png`リテラル0件 |
+| 新しい直接追加 | 拡張子なしで保存・表示 | `.png`付き入力は保存時に外す |
+| 既存の直接追加・除外 | 読取時に`.png`末尾を外して照合 | 旧個別対応の意味を維持 |
+| `.jpg`等 | 拒否 | 禁止文字・空欄検査も維持 |
+
+339/339のローカル検証で、初期23件、本番2,430件、3一覧の表示値・数式とも`.png`末尾0件を確認しました。ローカル画像も崩れなしですが、実Google Sheetsは未確認です。
 
 ## 生成表示シートのRangeList一括整形候補
 

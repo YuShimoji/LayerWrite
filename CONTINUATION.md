@@ -1,5 +1,30 @@
 # CONTINUATION
 
+## 現在の作業単位: 最終ファイル名の拡張子なし候補
+
+- タスク: RangeList一括整形候補を親に、素材リストの最終ファイル名を初期状態から拡張子なしにした分離後継候補
+- branch: `codex/designer-ledger-extensionless-filenames-candidate`
+- implementation/base HEAD: `5a3bebfc30c1b7f1787b4dcf8eb2d942946c418c`
+- implementation commit / final HEAD: commit後に確定
+- remote branch: `origin/codex/designer-ledger-extensionless-filenames-candidate`
+- main・master統合 / PR / 正式正本化: 未実施
+- 実Google Sheets: 未操作・未確認
+
+| 区分 | ファイル | SHA-256 |
+| --- | --- | --- |
+| 拡張子なし最終名後継候補 GAS | `candidates/designer-ledger-extensionless-filenames/character_asset_sheet_designer_ledger_extensionless_filenames_candidate.gs` | `69F339EAB6C02FF8B120B0C96E061A4D98DE8B2600E773223DB24D5EE736D223` |
+| 拡張子なし最終名ローカル検証 | `tests/test_and_render_designer_ledger_extensionless_filenames_candidate.cjs` | `6148B635A831C5DC5A96C41FBBAC529A5E677238BA12C05307A7DCEEDEF8DFB5` |
+| 親・RangeList一括整形候補 GAS | `candidates/designer-ledger-range-list-formatting/character_asset_sheet_designer_ledger_range_list_formatting_candidate.gs` | `C7076B202191481D8077246A893BE5227B2282DAADD98660176CB9B54F37E4BB`（不変） |
+| 親・RangeList一括整形検証 | `tests/test_and_render_designer_ledger_range_list_formatting_candidate.cjs` | `5B08ABB863A312FD7EE9ED435703B1A70DB502DE948A13996C18D5FBEDA52FFA`（不変） |
+
+通常生成の純粋命名処理と素材リストH列の`TEXTJOIN`数式から、末尾の`.png`付加を除去した。初期セットアップだけでなく、キャラクター別一覧の再生成、命名順序変更後の再生成、本番seed移行後の一覧も拡張子なしになる。例は`ADVHead_Ai_SCHOOLUNIFORM_Default_1.png`から`ADVHead_Ai_SCHOOLUNIFORM_Default_1`へ変わる。Body／Headの命名要素、並び順、区切り、本番seed、件数、差分、参照共有は変更していない。
+
+既存台帳のF個別対応に`.png`付きの直接追加・除外が残っていても、読み取り時に末尾だけを正規化する。直接追加は拡張子なしで保存・表示し、`.png`付き入力も互換入力として受理して保存時に外す。除外は旧`.png`付き対象でも新しい拡張子なし生成名へ一致する。`.jpg`等の別拡張子とファイル名禁止文字は従来どおり拒否する。
+
+親系統329/329と今回focused 10/10、合計339/339が合格した。Ai初期23件、本番seed論理2,430件、Ai／Rena／Narumi各810件の生成名、表示値、最終名数式で`.png`末尾0件を確認した。3一覧、Body各18、Head各792、直接追加23→24→23、除外、簡易診断、migration、recovery UX、RangeList一括整形、結合交差0、無関係シート変更0を維持した。ローカル診断画像ではH列の先頭・末尾とも拡張子なしで、文字切れや列崩れがないことを目視確認した。
+
+成果物ルートは`outputs/gas_designer_ledger_extensionless_filenames_candidate/`。`全検証結果.json`、`extensionless_filename_verification.json`、`最終ファイル名_拡張子なし_readback.md`、`素材リスト_Ai_拡張子なし最終名_ローカル診断用.png`、`実Google Sheets_最終受入手順.md`を含む。次工程は空の検証用Google Sheetsで初期セットアップを1回実行し、3一覧各810件とH列`.png`末尾0件、簡易診断、所要時間を確認する。実機PASS前に正式正本へ統合しない。
+
 ## 現在の作業単位: 生成表示シートのRangeList一括整形候補
 
 - タスク: 設定表一括描画候補を親に、残っていたセル／結合表示ブロック単位の整形をRangeListへまとめた分離後継候補

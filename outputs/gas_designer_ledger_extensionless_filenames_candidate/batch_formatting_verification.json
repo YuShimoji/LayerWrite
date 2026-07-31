@@ -1,0 +1,70 @@
+{
+  "evidenceKind": "ローカル実Google Sheets互換モック（実Google Sheets未確認）",
+  "parentCandidate": {
+    "sha256": "8A0EC71CD2C033A3F4D7F2C5A77AA415B9AE0125A41E29B82FFFA651C954B856",
+    "unchanged": true
+  },
+  "changeScope": "設定表の値・背景色・文字色・配置・罫線をセクション単位の一括描画へ変更",
+  "initialSetupServiceCallComparison": {
+    "totalCalls": {
+      "before": 11152,
+      "after": 3675,
+      "reduced": 7477,
+      "reductionPercent": 67
+    },
+    "setBackground": {
+      "before": 943,
+      "after": 74,
+      "reduced": 869,
+      "reductionPercent": 92.2
+    },
+    "formatOther": {
+      "before": 5630,
+      "after": 434,
+      "reduced": 5196,
+      "reductionPercent": 92.3
+    },
+    "value": {
+      "before": 938,
+      "after": 179,
+      "reduced": 759,
+      "reductionPercent": 80.9
+    },
+    "setBorder": {
+      "before": 933,
+      "after": 65,
+      "reduced": 868,
+      "reductionPercent": 93
+    },
+    "merge": {
+      "before": 934,
+      "after": 934,
+      "reduced": 0,
+      "reductionPercent": 0
+    }
+  },
+  "remainingIndividualOperation": {
+    "mergeCalls": 934,
+    "reason": "Range APIに複数の非連続範囲を一括結合する互換操作がないため"
+  },
+  "inheritedRegression": {
+    "passed": 309,
+    "total": 309
+  },
+  "checks": {
+    "001_parent_display_polish_sha_unchanged": true,
+    "002_settings_values_are_batched": true,
+    "003_settings_backgrounds_are_batched": true,
+    "004_settings_font_colors_are_batched": true,
+    "005_settings_alignments_are_batched": true,
+    "006_initial_setup_total_service_calls_reduced_over_60_percent": true,
+    "007_cell_style_calls_reduced_over_80_percent": true,
+    "008_merge_count_and_layout_contract_unchanged": true,
+    "009_production_seed_three_lists_and_counts_unchanged": true,
+    "010_existing_309_checks_preserved": true
+  },
+  "totals": {
+    "passed": 10,
+    "total": 10
+  }
+}

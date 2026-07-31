@@ -1,0 +1,146 @@
+{
+  "evidenceKind": "ローカル実Google Sheets互換モック（実Google Sheets未確認）",
+  "rootCause": {
+    "legacyGuideRows": 13,
+    "lastGuideMerges": [
+      "A55:B57",
+      "C55:F57",
+      "G55:H57"
+    ],
+    "fixedFollowingMerge": "A57:H58",
+    "intersectionCount": 3,
+    "strictMockRejected": true
+  },
+  "dynamicLayout": {
+    "current13": {
+      "guideRowCount": 13,
+      "guideRowsStart": 19,
+      "guideRowsEnd": 57,
+      "rolesTitleStart": 60,
+      "rolesEnd": 69,
+      "noticesTitleStart": 72,
+      "noticesEnd": 81,
+      "requiredRows": 84,
+      "mergeIntersectionCount": 0
+    },
+    "increased14": {
+      "guideRowCount": 14,
+      "guideRowsStart": 19,
+      "guideRowsEnd": 60,
+      "rolesTitleStart": 63,
+      "rolesEnd": 72,
+      "noticesTitleStart": 75,
+      "noticesEnd": 84,
+      "requiredRows": 87,
+      "mergeIntersectionCount": 0
+    },
+    "decreased12": {
+      "guideRowCount": 12,
+      "guideRowsStart": 19,
+      "guideRowsEnd": 54,
+      "rolesTitleStart": 57,
+      "rolesEnd": 66,
+      "noticesTitleStart": 69,
+      "noticesEnd": 78,
+      "requiredRows": 84,
+      "mergeIntersectionCount": 0
+    }
+  },
+  "allManagementSheets": {
+    "使い方": {
+      "mergeCount": 65,
+      "intersectionCount": 0
+    },
+    "設定": {
+      "mergeCount": 802,
+      "intersectionCount": 0
+    },
+    "命名ルール": {
+      "mergeCount": 9,
+      "intersectionCount": 0
+    },
+    "差分確認": {
+      "mergeCount": 7,
+      "intersectionCount": 0
+    },
+    "素材リスト_Ai": {
+      "mergeCount": 12,
+      "intersectionCount": 0
+    },
+    "素材リスト_Rena": {
+      "mergeCount": 12,
+      "intersectionCount": 0
+    },
+    "素材リスト_Narumi": {
+      "mergeCount": 12,
+      "intersectionCount": 0
+    }
+  },
+  "temporaryBuildAtomicity": {
+    "migrationCompleted": true,
+    "guideDrawFailure": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 2,
+      "temporarySheetsHidden": true
+    },
+    "guideCompletedFailure": {
+      "officialNamesRestored": true,
+      "officialContentsRestored": true,
+      "backupVisibleAndActive": true,
+      "isolatedTemporaryCount": 2,
+      "temporarySheetsHidden": true
+    },
+    "formalSwitchAfterTemporaryBuildOnly": true,
+    "incompleteGuideVisible": false,
+    "historicalFailureSheetPreserved": true
+  },
+  "inheritedRegression": {
+    "passed": 265,
+    "total": 265
+  },
+  "authorityBoundary": {
+    "direct": {
+      "characters": 3,
+      "expressionUnique": 30,
+      "expressionDefinitions": 66,
+      "outfitUnique": 19,
+      "characterOutfitPairs": 27,
+      "wetOutfitPairs": 9
+    },
+    "derived": {
+      "body": 54,
+      "head": 2376,
+      "logicalTotal": 2430,
+      "physicalTotal": 2034,
+      "sharedReferences": 396
+    }
+  },
+  "checks": {
+    "001_legacy_fixed_plan_has_3_intersections_and_strict_mock_rejects": true,
+    "002_current_13_guide_rows_render_to_end": true,
+    "003_guide_plus_1_moves_following_sections": true,
+    "004_guide_minus_1_moves_following_sections_without_fixed_gap": true,
+    "005_usage_guide_merge_intersections_0": true,
+    "006_all_generated_management_sheet_merge_intersections_0": true,
+    "007_legacy_to_production_temporary_build_completes": true,
+    "008_formal_switch_waits_for_complete_temporary_build": true,
+    "009_mid_guide_failure_isolates_only_current_hidden_temporary_assets": true,
+    "010_idempotent_migration_rerun_safe": true,
+    "011_existing_265_checks_preserved": true,
+    "012_production_seed_naming_counts_and_recovery_ux_unchanged": true,
+    "013_range_list_set_data_validation_0": true,
+    "014_unrelated_sheet_value_format_merge_visibility_unchanged": true,
+    "015_gas_syntax_and_source_hygiene": true,
+    "016_fixed_row_57_dependency_removed_and_cursor_used": true,
+    "017_parent_recovery_ux_sha_unchanged": true,
+    "018_historical_failed_temporary_sheet_preserved": true,
+    "019_incomplete_temporary_guide_never_frontmost": true,
+    "020_merge_preflight_runs_before_merge": true
+  },
+  "totals": {
+    "passed": 20,
+    "total": 20
+  }
+}
