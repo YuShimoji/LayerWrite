@@ -5,7 +5,8 @@
 - タスク: RangeList一括整形候補を親に、素材リストの最終ファイル名を初期状態から拡張子なしにした分離後継候補
 - branch: `codex/designer-ledger-extensionless-filenames-candidate`
 - implementation/base HEAD: `5a3bebfc30c1b7f1787b4dcf8eb2d942946c418c`
-- implementation commit / final HEAD: commit後に確定
+- implementation commit: `ac2b7aeb82f324dfeedd5084d033c682c28dec0c`
+- final HEAD: 最終文書commit後に確定
 - remote branch: `origin/codex/designer-ledger-extensionless-filenames-candidate`
 - main・master統合 / PR / 正式正本化: 未実施
 - 実Google Sheets: 未操作・未確認
