@@ -5,7 +5,8 @@
 - タスク: 設定表一括描画候補を親に、残っていたセル／結合表示ブロック単位の整形をRangeListへまとめた分離後継候補
 - branch: `codex/designer-ledger-range-list-formatting-candidate`
 - implementation/base HEAD: `26c6d2e88ea94663ef44d17b49298d6c2a4fea9d`
-- implementation commit / final HEAD: commit後に確定
+- implementation commit: `6068d5cdc3d7be94e20c86d0a7c6f258652be131`
+- final HEAD: 最終文書commit後に確定
 - remote branch: `origin/codex/designer-ledger-range-list-formatting-candidate`
 - main・master統合 / PR / 正式正本化: 未実施
 - 実Google Sheets: 未操作・未確認
