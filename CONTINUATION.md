@@ -5,7 +5,7 @@
 - タスク: display polish候補を親に、設定表のセル単位描画だけを一括化した分離後継候補
 - branch: `codex/designer-ledger-batch-formatting-candidate`
 - implementation/base HEAD: `194198d6f94036cf77873e6ad58a3e68e9bcda91`
-- final implementation commit: `877728480af362056048cbb78314c19a6455132b`
+- final implementation commit: `8777284ccc443dafd40e970c30b483077b0abb91`
 - remote branch: `origin/codex/designer-ledger-batch-formatting-candidate`
 - commit / push: 実施済み。最終文書commitとremote parityのSHAは完了報告で確定
 - main・master統合 / PR / 正式正本化: 未実施
